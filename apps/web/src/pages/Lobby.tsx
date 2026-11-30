@@ -181,7 +181,7 @@ export function Lobby() {
             {roster.full ? 'Squad complete — 4/4 ready' : `${roster.players.length}/4 players`}
           </div>
           {isCaptain && preStart && roster.players.length > 1 && <RoleEditor roster={roster} token={session.sessionToken} onSaved={setRoster} />}
-          <StartPicker token={session.sessionToken} current={roster.startLocation} canEdit={!!isCaptain && preStart} />
+          <StartPicker key={world?.map ?? 'map'} token={session.sessionToken} current={roster.startLocation} canEdit={!!isCaptain && preStart} />
         </div>
         <div className="card center">
           <ClockPanel clock={live} />

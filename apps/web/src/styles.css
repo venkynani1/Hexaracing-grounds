@@ -279,3 +279,6 @@ th { color: var(--muted); font-weight: 600; font-size: 12px; text-transform: upp
 .reveal-big.place-1 { font-size: 40px; color: #ffd34d; }
 .reveal-members { font-size: 20px; font-weight: 600; margin-top: 6px; }
 .reveal-group { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 16px; }
+.city-card .city-options { display: flex; gap: 10px; margin: 10px 0 8px; }
+.city-card .city-options .btn { flex: 1; min-height: 48px; font-size: 16px; }
+.city-card .city-options .btn:disabled { opacity: 0.6; }

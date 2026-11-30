@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } fro
 import { ROLE_LABEL, cityLabels, formatClock, type MapId, type HostOverview, type MapMessage, type ServerMessage, type WorldMap, type WorldState } from '@redline/shared';
 import { drawMap } from '../game/minimap';
 import { useWorldMap } from '../game/useWorldMap';
-import { api, HttpError } from '../lib/api';
+import { api, HttpError, type HostCity } from '../lib/api';
 import { useWorldSocket } from '../lib/socket';
 import { Brand, ClockPanel, Qr, useLiveClock } from '../components';
 
@@ -18,10 +18,43 @@ export function Host() {
   const [world, setWorld] = useState<WorldState | null>(null);
   const [mapId, setMapId] = useState<MapId | undefined>();
   useEffect(() => void api.event().then((e) => setMapId(e.map), () => {}), []);
+  const [city, setCity] = useState<HostCity | null>(null);
+  const [cityBusy, setCityBusy] = useState(false);
+  const [cityMsg, setCityMsg] = useState('');
+  const loadCity = useCallback(async (key: string) => {
+    const c = await api.host.city(key);
+    setCity(c);
+    setMapId(c.city);
+    return c;
+  }, []);
+  /** Host picks the city before START. The server rebuilds its one world on that map; wait until it is back. */
+  async function chooseCity(id: 'chennai' | 'coimbatore', name: string) {
+    if (!city || id === city.city || cityBusy) return;
+    if (!confirm(`Run this event in ${name}? Squads that already picked a start location will pick again.`)) return;
+    setCityBusy(true);
+    setCityMsg(`Switching to ${name}…`);
+    try {
+      const r = await api.host.setCity(hostKey, id);
+      let ok = false;
+      for (let i = 0; i < 40 && !ok; i++) {
+        await new Promise((res) => setTimeout(res, 750));
+        ok = await loadCity(hostKey).then((c) => c.city === id, () => false);
+      }
+      setCityMsg(ok ? `${name} is ready.` : r.restarting ? 'The server is still restarting — reload this page in a moment.' : `Saved. Restart the server to load ${name}.`);
+    } catch (e) {
+      setCityMsg(e instanceof HttpError ? e.message : 'Could not change the city');
+    } finally {
+      setCityBusy(false);
+    }
+  }
   const worldMap = useWorldMap(mapId);
 
   const onMessage = useCallback((m: ServerMessage) => {
-    if (m.t === 'welcome' && m.kind === 'host') setOv(m.overview);
+    if (m.t === 'welcome' && m.kind === 'host') {
+      setOv(m.overview);
+      const k = sessionStorage.getItem(KEY);
+      if (k) void loadCity(k).catch(() => {}); // old servers have no city endpoint: the card stays hidden
+    }
     else if (m.t === 'overview') setOv(m.overview);
     else if (m.t === 'clock') setOv((o) => (o ? { ...o, clock: m.clock } : o));
     else if (m.t === 'map') setMap(m);
@@ -31,7 +64,7 @@ export function Host() {
       setHostKey('');
       setError('Invalid host key');
     }
-  }, []);
+  }, [loadCity]);
   const { status, offset } = useWorldSocket(hostKey ? { t: 'host_hello', hostKey } : null, onMessage);
   const live = useLiveClock(ov?.clock ?? null, offset);
 
@@ -121,6 +154,29 @@ export function Host() {
             )}
             {error && <div className="error">{error}</div>}
           </div>
+          {city && city.city !== 'test' && (
+            <div className="card city-card" data-testid="city-card">
+              <div className="eyebrow">City for this event</div>
+              <div className="city-options">
+                {city.options.map((o) => (
+                  <button
+                    key={o.id}
+                    className={`btn ${o.id === city.city ? 'primary' : 'ghost'}`}
+                    disabled={cityBusy || !city.canChange || st !== 'REGISTRATION_OPEN'}
+                    aria-pressed={o.id === city.city}
+                    onClick={() => chooseCity(o.id, o.name)}
+                    data-testid={`city-${o.id}`}
+                  >
+                    {o.name}
+                  </button>
+                ))}
+              </div>
+              <p className="hint" data-testid="city-current">
+                {cityMsg || cityLabels(city.city).route}
+                {st === 'REGISTRATION_OPEN' ? ' · choose before START' : ' · locked since START'}
+              </p>
+            </div>
+          )}
           <div className="card stats">
             <Stat label="Squads" value={`${ov.squadCount}/${ov.maxSquads}`} testid="stat-squads" />
             <Stat label="Players" value={`${ov.playerCount}/${ov.maxSquads * 4}`} testid="stat-players" />

@@ -5,16 +5,20 @@ OpenStreetMap elements, the same destination campus, one codebase. Everything ex
 30 squads × 4 roles, the Redline Director, five levels, pit stops, Hexaware Gate, Welcome Convoy, scoring, letters.
 
 ## How to run it
-The city is chosen per server with `MAP`:
+**The host chooses the city on the host dashboard** (`/host` → "City for this event" → Chennai / Coimbatore) any time
+before START. The choice is saved with the event, squads' earlier start-location picks are cleared, and the server
+rebuilds its one world on the chosen map in a few seconds (phones reconnect by themselves and keep their squad and
+seat). After START the city is locked. Projector and phones follow automatically.
+
+`MAP` only sets the default for a brand-new event:
 
 ```
 EVENT_NAME="Hexa Racing Grounds Coimbatore" MAP=coimbatore bash .devcontainer/start-server.sh
 ```
 
 - `MAP=chennai` (default) or `MAP=coimbatore`. Any other value stops the server (no silent fallback to the wrong city).
-- **One event = one city for life.** The map version is stored with the event; restarting an existing event with a
-  different `MAP` refuses to boot ("use a new EVENT_NAME for another city"). `start-server.sh` remembers the map per
-  event name, so later restarts are just `bash .devcontainer/start-server.sh`.
+- **The stored choice wins.** Once an event exists, its saved city is used on every restart; a different `MAP` is
+  ignored (logged). Only the host dashboard changes it, and only before START.
 - A Chennai event and a Coimbatore event can share one database: each server lists and accepts only its own start
   locations, and never disables the other city's.
 - The web app needs no setting: it loads the map the server announces (`/api/event` → `map`). Each city is its own
@@ -68,10 +72,10 @@ New for this map: candidate courses that run back along themselves for more than
 | Graph, starts, courses, stations, spawn grids | `tools/mapbuild/src/build.ts` (`CITY_DEFS`), `src/places.ts` |
 | Map data | `packages/shared/src/map/coimbatore.map.json`, `coimbatore.places.json`, entry `@redline/shared/map/coimbatore` |
 | City labels (text only) | `CITY_LABELS` / `cityLabels()` in `packages/shared/src/map/types.ts` |
-| Server | `MAP` parsing (`config.ts`), map load + one-city-per-event guard + shared-catalogue isolation (`app.ts`, `registration.ts`) |
-| Web | `useWorldMap`, projector title, host/racer attribution line, `/test-drive?map=coimbatore`, credits |
+| Server | `MAP` parsing (`config.ts`), stored-city resolution, `GET/POST /api/host/city`, shared-catalogue isolation (`app.ts`, `registration.ts`); in-process world rebuild (`index.ts`) |
+| Web | host city picker (`pages/Host.tsx`), `useWorldMap`, projector title, host/racer attribution line, `/test-drive?map=coimbatore`, credits |
 | Bots | `tools/loadtest` follows the server's map; `eventtest.ts --map coimbatore` |
-| Tests | `apps/server/test/coimbatore.test.ts` (12 tests) |
+| Tests | `apps/server/test/coimbatore.test.ts` (13 tests) |
 
 Rebuild: put `tamil_nadu.osm.pbf` in `tools/mapbuild/data/raw/`, `pip install osmium`, then
 `npm run map:extract:cbe && npm run map:build:cbe`. The Chennai files are not touched by these commands.

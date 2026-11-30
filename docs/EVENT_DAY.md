@@ -4,7 +4,8 @@ One page for the host. Server = GitHub Codespace `psychic-space-chainsaw` (port 
 Projector = `/projector`, host dashboard = `/host` (both need the host key). Details and incident table: `docs/RUNBOOK.md`.
 
 ## Coimbatore edition
-Same checklist; start the server with a NEW event name and the Coimbatore map (remembered for later restarts):
+Same checklist. Start the server with a NEW event name, then on `/host` tap **Coimbatore** under "City for this event"
+(before START; it takes a few seconds and phones reconnect by themselves). Or start it on Coimbatore directly:
 `EVENT_NAME="Hexa Racing Grounds Coimbatore" MAP=coimbatore bash .devcontainer/start-server.sh` — details in `docs/COIMBATORE.md`.
 The projector lobby must read **Coimbatore → Hexaware India Land** and the start picker must list Gandhipuram … Mettupalayam.
 

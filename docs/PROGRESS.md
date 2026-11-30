@@ -2,6 +2,18 @@
 
 Update this at the end of every session: what runs, what's tested, what's next, open risks.
 
+## 2026-12-01 — Host chooses the city (Chennai / Coimbatore) before START; merged
+
+- `/host` has a "City for this event" card. `POST /api/host/city` (host key, REGISTRATION_OPEN only) saves the city
+  with the event, clears squads' start picks, audit-logs `host.city_change`, and the server rebuilds its one world on
+  that map in the same process and port. The stored city wins over `MAP` on every later boot. Locked after START.
+- Verified: 136/136 unit/integration tests (new: options, auth, invalid city, rebuild, cleared picks, same session
+  picks a Coimbatore start, lock at START); typecheck + web build clean; real server process switched
+  Chennai → Coimbatore → Chennai over HTTP with a squad registered (squad and session survived, same port).
+- NOT verified: the city card in a real browser (no browser here; no e2e for it yet), phones reconnecting through a
+  switch, a switch on the Codespace/Neon deployment. Do the switch BEFORE squads register where possible.
+- Merged `coimbatore-edition` into the work branch and `main`. Not deployed by this session.
+
 ## 2026-12-01 — Coimbatore edition (`MAP=coimbatore`)
 
 - Second city on the same engine, modelled on Hexa Battlegrounds' Operation Coimbatore (same OSM elements). Destination

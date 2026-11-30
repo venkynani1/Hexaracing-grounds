@@ -219,7 +219,7 @@ describe('Coimbatore: server', () => {
     }
   }, 90_000);
 
-  it('a Coimbatore server leaves Chennai start locations untouched, and an event can never switch city', async () => {
+  it('a Coimbatore server leaves Chennai start locations untouched, and a wrong MAP never moves an event to another city', async () => {
     const s = await makeServer({ map: 'chennai', trafficCount: 0 });
     try {
       // Second server on the SAME database, Coimbatore map, its own event.
@@ -234,8 +234,14 @@ describe('Coimbatore: server', () => {
       } finally {
         await cbe.close();
       }
-      // Restarting the Chennai event with MAP=coimbatore must refuse to boot.
-      await expect(buildServer({ config: { ...s.config, map: 'coimbatore' }, db: s.db, runDirector: false })).rejects.toThrow(/created on the "chennai" map/);
+      // Restarting the Chennai event with MAP=coimbatore keeps it on Chennai: the stored city wins over the env default.
+      await s.close();
+      const again = await buildServer({ config: { ...s.config, map: 'coimbatore' }, db: s.db, runDirector: false });
+      try {
+        expect((await get(again, '/api/event')).body.map).toBe('chennai');
+      } finally {
+        await again.close();
+      }
     } finally {
       await s.dispose();
     }
@@ -270,3 +276,56 @@ describe('Coimbatore: server', () => {
     expect(text).not.toMatch(/Siruseri|Chennai/);
   });
 });
+
+describe('Host chooses the city before START', () => {
+  const H = { 'x-host-key': HOST_KEY };
+  it('lists the options, saves the choice, clears old start picks, rebuilds on the chosen map, and locks at START', async () => {
+    let restarts = 0;
+    const base = await makeServer({ map: 'chennai', trafficCount: 0, releaseAtMs: 0, countdownMs: 0 });
+    await base.close();
+    const boot = () => buildServer({ config: base.config, db: base.db, runDirector: false, restart: () => void restarts++ });
+    let s = await boot();
+    try {
+      expect((await get(s, '/api/host/city')).status).toBe(401);
+      const before = (await get(s, '/api/host/city', H)).body;
+      expect(before.city).toBe('chennai');
+      expect(before.canChange).toBe(true);
+      expect(before.options.map((o: { id: string }) => o.id)).toEqual(['chennai', 'coimbatore']);
+
+      const sq = await fullSquad(s, 'Movers');
+      const cap = { authorization: `Bearer ${sq.captain.sessionToken}` };
+      expect((await post(s, '/api/team/start-location', { code: 'guindy' }, cap)).status).toBe(200);
+
+      expect((await post(s, '/api/host/city', { city: 'coimbatore' })).status).toBe(401);
+      expect((await post(s, '/api/host/city', { city: 'madurai' }, H)).body.error).toBe('INVALID_CITY');
+      expect((await post(s, '/api/host/city', { city: 'chennai' }, H)).body.changed).toBe(false);
+      const res = await post(s, '/api/host/city', { city: 'coimbatore' }, H);
+      expect(res.body).toMatchObject({ ok: true, city: 'coimbatore', changed: true, restarting: true });
+      await new Promise((r) => setTimeout(r, 400));
+      expect(restarts).toBe(1);
+
+      // what the restart callback does in index.ts: close and build again — the stored choice decides the map
+      await s.close();
+      s = await boot();
+      expect((await get(s, '/api/event')).body.map).toBe('coimbatore');
+      expect((await get(s, '/api/host/city', H)).body.city).toBe('coimbatore');
+      const list = (await get(s, '/api/start-locations')).body as { code: string; taken: number }[];
+      expect(list.map((x) => x.code).sort()).toEqual([...STARTS].sort());
+      expect(list.every((x) => x.taken === 0)).toBe(true); // the Chennai pick was cleared
+      // same squad, same session: the Captain picks a Coimbatore start
+      expect((await post(s, '/api/team/start-location', { code: 'guindy' }, cap)).body.error).toBe('START_DISABLED');
+      expect((await post(s, '/api/team/start-location', { code: 'sulur' }, cap)).status).toBe(200);
+
+      // START locks the city
+      expect((await post(s, '/api/host/start', {}, H)).status).toBe(200);
+      expect((await post(s, '/api/host/city', { city: 'chennai' }, H)).body.error).toBe('EVENT_STARTED');
+      expect((await get(s, '/api/host/city', H)).body.canChange).toBe(false);
+      await s.room.tick();
+      expect(s.room.sim.cars.get(sq.captain.teamId)!.course).toBe('sulur');
+    } finally {
+      await s.close();
+      await base.db.close();
+    }
+  }, 90_000);
+});
+

@@ -47,7 +47,16 @@ export interface BuildOptions {
   now?: () => number;
   /** Start the Director interval loop (disable in unit tests that drive tick() manually). */
   runDirector?: boolean;
+  /**
+   * Rebuild the world in this process after the host changed the city (before START). Without it the choice is
+   * saved and applies at the next server start.
+   */
+  restart?: () => void;
 }
+
+/** Cities the host can choose (the synthetic test map is never offered). */
+export const HOST_CITIES = ['chennai', 'coimbatore'] as const;
+const cityOf = (v: string) => v.split('-')[0]!;
 
 /** Load the configured event, or create it on first boot. One process = one event = one WorldRoom. */
 /**
@@ -72,10 +81,8 @@ async function syncMapToDb(db: DbHandle, eventId: string, map: WorldMap) {
   // Rows of OTHER maps are left alone: the catalogue is shared by every event in the database (a Chennai event and a
   // Coimbatore event can live side by side). Each server only offers and accepts its own map's codes.
   const [meta] = await db.db.select().from(worldMetadata).where(eqOp(worldMetadata.eventId, eventId)).limit(1);
-  // An event belongs to ONE city for life: restarting it on another map would restore cars onto the wrong roads.
-  const cityOf = (v: string) => v.split('-')[0];
-  if (meta && cityOf(meta.mapVersion) !== cityOf(map.version))
-    throw new Error(`event was created on the "${cityOf(meta.mapVersion)}" map but MAP is "${cityOf(map.version)}" — use a new EVENT_NAME for another city`);
+  // The caller has already resolved the event's stored city (see buildServer): a mismatch here is a bug.
+  if (meta && cityOf(meta.mapVersion) !== cityOf(map.version)) throw new Error(`event is on the "${cityOf(meta.mapVersion)}" map, not "${cityOf(map.version)}"`);
   const metaValues = { anchorLat: map.anchor.lat, anchorLon: map.anchor.lon, worldScale: map.scale, mapVersion: map.version, osmAttribution: map.attribution };
   if (meta) await db.db.update(worldMetadata).set(metaValues).where(eqOp(worldMetadata.id, meta.id));
   else await db.db.insert(worldMetadata).values({ eventId, ...metaValues });
@@ -97,7 +104,13 @@ export async function buildServer(opts: BuildOptions): Promise<BuiltServer> {
   await seedCatalogue(db.db);
   const event = await loadOrCreateEvent(db, config);
   const { clock, autoPaused } = clockFromEventRow(event, now(), config.countdownMs);
-  const map: WorldMap = config.map === 'test' ? testMap() : config.map === 'coimbatore' ? coimbatoreMap() : chennaiMap();
+  // The event's STORED city wins: the host chose it (or the event was created on it). `MAP` is only the default for a
+  // brand-new event, so a restart with the wrong MAP can never move a running event onto another city's roads.
+  const [storedMeta] = await db.db.select().from(worldMetadata).where(eqOp(worldMetadata.eventId, event.id)).limit(1);
+  const stored = storedMeta ? cityOf(storedMeta.mapVersion) : null;
+  const mapId = stored === 'chennai' || stored === 'coimbatore' || stored === 'test' ? stored : config.map;
+  if (stored && mapId !== config.map) console.warn(`[server] event "${event.name}" is on the ${mapId} map (stored choice) — MAP=${config.map} ignored`);
+  const map: WorldMap = mapId === 'test' ? testMap() : mapId === 'coimbatore' ? coimbatoreMap() : chennaiMap();
   await syncMapToDb(db, event.id, map);
   if (process.env.NODE_ENV === 'production' && String(event.seed) === PUBLIC_DEFAULT_SEED)
     console.warn(`[security] event "${event.name}" was created with the PUBLIC default seed — answers are predictable. Use a new EVENT_NAME with a private EVENT_SEED for the real event.`);
@@ -338,6 +351,36 @@ export async function buildServer(opts: BuildOptions): Promise<BuiltServer> {
     const to = Number(((req.body ?? {}) as { toElapsedMs?: unknown }).toElapsedMs);
     if (!Number.isFinite(to) || to < 0) throw new ApiError(400, 'BAD_REQUEST', 'toElapsedMs required');
     return { clock: await room.warp(to) };
+  });
+  /* City choice (host, before START only). Saved with the event; the world is rebuilt on the chosen map. */
+  app.get('/api/host/city', { preHandler: requireHost }, async () => ({
+    city: map.id,
+    canChange: room.registrationOpen() && map.id !== 'test',
+    options: HOST_CITIES.map((id) => ({ id, name: cityLabels(id).city, route: cityLabels(id).route })),
+  }));
+  let cityChanging = false;
+  app.post('/api/host/city', { preHandler: requireHost }, async (req) => {
+    const city = ((req.body ?? {}) as { city?: unknown }).city;
+    if (city !== 'chennai' && city !== 'coimbatore') throw new ApiError(400, 'INVALID_CITY', 'Choose Chennai or Coimbatore');
+    if (!room.registrationOpen()) throw new ApiError(409, 'EVENT_STARTED', 'The city is locked once the host presses START');
+    if (cityChanging) throw new ApiError(409, 'CITY_CHANGING', 'The city is already being changed');
+    if (city === map.id) return { ok: true, city, changed: false, restarting: false };
+    cityChanging = true;
+    try {
+      await db.db.transaction(async (tx) => {
+        // Start locations belong to the old city: squads choose again (or are auto-assigned at START).
+        await tx.update(teamsT).set({ startLocationId: null }).where(eq(teamsT.eventId, event.id));
+        await tx.update(worldMetadata).set({ mapVersion: `${city}-chosen-by-host` }).where(eqOp(worldMetadata.eventId, event.id));
+        await audit(tx, event.id, 'host', null, 'host.city_change', { from: map.id, to: city });
+      });
+    } catch (e) {
+      cityChanging = false;
+      throw e;
+    }
+    // Reply first, then rebuild the one world on the new map; clients reconnect by themselves.
+    if (opts.restart) setTimeout(opts.restart, 150);
+    else cityChanging = false;
+    return { ok: true, city, changed: true, restarting: !!opts.restart };
   });
   app.post('/api/host/pause', { preHandler: requireHost }, async () => ({ clock: await room.pause() }));
   app.post('/api/host/resume', { preHandler: requireHost }, async () => ({ clock: await room.resume() }));

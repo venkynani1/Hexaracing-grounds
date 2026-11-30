@@ -84,8 +84,16 @@ export const api = {
     start: (key: string, force = false) => req<{ clock: ClockState }>('POST', '/api/host/start', { force }, { 'x-host-key': key }),
     pause: (key: string) => req<{ clock: ClockState }>('POST', '/api/host/pause', {}, { 'x-host-key': key }),
     resume: (key: string) => req<{ clock: ClockState }>('POST', '/api/host/resume', {}, { 'x-host-key': key }),
+    city: (key: string) => req<HostCity>('GET', '/api/host/city', undefined, { 'x-host-key': key }),
+    setCity: (key: string, city: string) => req<{ ok: true; city: string; changed: boolean; restarting: boolean }>('POST', '/api/host/city', { city }, { 'x-host-key': key }),
   },
 };
+
+export interface HostCity {
+  city: 'test' | 'chennai' | 'coimbatore';
+  canChange: boolean;
+  options: { id: 'chennai' | 'coimbatore'; name: string; route: string }[];
+}
 
 export interface SubmitResult {
   correct: boolean;
