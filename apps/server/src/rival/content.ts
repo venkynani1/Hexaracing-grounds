@@ -54,7 +54,7 @@ const GENS: Gen[] = [
     const per = [2, 3, 4][r.int(3)]!;
     const km = 4 + r.int(12);
     const reserve = 5 * (1 + r.int(3));
-    return { pattern: 'fuel', prompt: `The car burns ${per}% fuel per km. The stretch to Siruseri is ${km} km and the Engineer wants a ${reserve}% reserve. Minimum fuel % needed?`, answer: per * km + reserve, unit: '%' };
+    return { pattern: 'fuel', prompt: `The car burns ${per}% fuel per km. The stretch to the Hexaware gate is ${km} km and the Engineer wants a ${reserve}% reserve. Minimum fuel % needed?`, answer: per * km + reserve, unit: '%' };
   },
   (r) => {
     const cycle = [60, 90, 120][r.int(3)]!;

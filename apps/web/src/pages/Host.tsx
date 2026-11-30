@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
-import { ROLE_LABEL, formatClock, type HostOverview, type MapMessage, type ServerMessage, type WorldMap, type WorldState } from '@redline/shared';
+import { ROLE_LABEL, cityLabels, formatClock, type MapId, type HostOverview, type MapMessage, type ServerMessage, type WorldMap, type WorldState } from '@redline/shared';
 import { drawMap } from '../game/minimap';
 import { useWorldMap } from '../game/useWorldMap';
 import { api, HttpError } from '../lib/api';
@@ -16,7 +16,7 @@ export function Host() {
   const [busy, setBusy] = useState(false);
   const [map, setMap] = useState<MapMessage | null>(null);
   const [world, setWorld] = useState<WorldState | null>(null);
-  const [mapId, setMapId] = useState<'test' | 'chennai' | undefined>();
+  const [mapId, setMapId] = useState<MapId | undefined>();
   useEffect(() => void api.event().then((e) => setMapId(e.map), () => {}), []);
   const worldMap = useWorldMap(mapId);
 
@@ -209,7 +209,7 @@ function LiveMap({ map, world }: { map: MapMessage; world: WorldMap }) {
       <div className="eyebrow">Live world · {map.cars.length} squad cars · tick {map.tick}</div>
       <canvas ref={ref} className="host-map" width={1200} height={1200} data-testid="host-map" />
       <div className="hint" data-testid="host-map-attribution">
-        {world.id === 'chennai' ? `Map data ${world.attribution} · Chennai at ${Math.round(world.scale * 100)}% scale · ◯ Hexaware Gate` : 'Synthetic test map'}
+        {world.id !== 'test' ? `Map data ${world.attribution} · ${cityLabels(world.id).city} at ${Math.round(world.scale * 100)}% scale · ◯ Hexaware Gate` : 'Synthetic test map'}
       </div>
     </div>
   );

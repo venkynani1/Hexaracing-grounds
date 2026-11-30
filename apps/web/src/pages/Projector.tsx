@@ -1,5 +1,5 @@
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
-import { LEVELS, formatClock, stageAt, type ConvoyTimeline, type TickerItem, type MapMessage, type ServerMessage, type Standing, type WorldState, type ClockState } from '@redline/shared';
+import { LEVELS, cityLabels, formatClock, stageAt, type MapId, type ConvoyTimeline, type TickerItem, type MapMessage, type ServerMessage, type Standing, type WorldState, type ClockState } from '@redline/shared';
 import { api } from '../lib/api';
 import { useWorldSocket } from '../lib/socket';
 import { useWorldMap } from '../game/useWorldMap';
@@ -19,7 +19,7 @@ export function Projector() {
   const [world, setWorld] = useState<WorldState | null>(null);
   const [timeline, setTimeline] = useState<ConvoyTimeline | null>(null);
   const [standings, setStandings] = useState<Standing[] | null>(null);
-  const [mapId, setMapId] = useState<'test' | 'chennai' | undefined>();
+  const [mapId, setMapId] = useState<MapId | undefined>();
   const [seed, setSeed] = useState('');
   const [ticker, setTicker] = useState<TickerItem[]>([]);
   const [squadNames, setSquadNames] = useState<string[]>([]);
@@ -91,7 +91,7 @@ export function Projector() {
     return (
       <main className="projector proj-lobby" data-testid="projector-lobby">
         <Brand />
-        <h1 className="proj-title">Chennai → Hexaware Siruseri</h1>
+        <h1 className="proj-title" data-testid="projector-route">{cityLabels(mapId).route}</h1>
         {live?.status === 'COUNTDOWN' ? (
           <div className="proj-countdown" data-testid="projector-countdown">{Math.ceil(live.countdownRemainingMs / 1000)}</div>
         ) : (
@@ -109,7 +109,7 @@ export function Projector() {
         <Brand small />
         <div className="proj-clock">{live ? formatClock(live.elapsedMs) : '--:--'}</div>
         <div className="proj-stage" data-testid="projector-stage">
-          {live?.status === 'LIVE' ? stageAt(live.elapsedMs).label : live?.status === 'PAUSED' ? 'Paused' : 'Event lobby'}
+          {live?.status === 'LIVE' ? stageAt(live.elapsedMs, cityLabels(mapId).city).label : live?.status === 'PAUSED' ? 'Paused' : 'Event lobby'}
           {live?.status === 'LIVE' && stageAt(live.elapsedMs).level && (
             <span className="hint"> · {stageAt(live.elapsedMs).level!.purpose} · {LEVELS.map((l) => (l.n <= stageAt(live.elapsedMs).level!.n ? '●' : '○')).join('')}</span>
           )}

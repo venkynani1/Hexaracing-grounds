@@ -29,6 +29,7 @@ import {
   CAR_FLAG_GHOST,
   stageAt,
   type TickerItem,
+  cityLabels,
 } from '@redline/shared';
 import { performance } from 'node:perf_hooks';
 import { SIM_DT_MS, WorldSim, type SimCar } from './WorldSim';
@@ -794,7 +795,7 @@ export class WorldRoom {
   }
   private announceStage() {
     if (this.clock.status(this.now()) !== 'LIVE') return;
-    const st = stageAt(this.clock.elapsedMs(this.now()));
+    const st = stageAt(this.clock.elapsedMs(this.now()), cityLabels(this.sim.map.id).city);
     if (st.label !== this.lastStage) {
       if (this.lastStage) this.ticker('level', st.level ? `${st.label} — ${st.level.purpose}` : st.label);
       this.lastStage = st.label;

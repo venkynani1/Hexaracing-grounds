@@ -65,7 +65,7 @@ export interface StationDef {
 }
 
 export interface WorldMap {
-  id: 'test' | 'chennai';
+  id: 'test' | 'chennai' | 'coimbatore';
   version: string;
   net: RoadNetwork;
   /** World metres per real metre (uniform; disclosed in-game). */
@@ -81,14 +81,24 @@ export interface WorldMap {
   /** Squads per start location (spawn crowding). */
   maxSquadsPerStart: number;
   stations: StationDef[];
-  /** real area names (OSM place nodes) + roadside signs per course — Chennai only */
+  /** real area names (OSM place nodes) + roadside signs per course — city maps only */
   areas?: AreaIndex;
   signs?: RouteSign[];
 }
 
+export type MapId = WorldMap['id'];
+export type CityMapId = Exclude<MapId, 'test'>;
+/** Player-facing names for each edition (plain text only — no logos or trademarks). */
+export const CITY_LABELS: Record<MapId, { city: string; campus: string; destShort: string; route: string }> = {
+  chennai: { city: 'Chennai', campus: 'Siruseri', destShort: 'Hexaware · Siruseri', route: 'Chennai → Hexaware Siruseri' },
+  coimbatore: { city: 'Coimbatore', campus: 'India Land Tech Park, Coimbatore', destShort: 'Hexaware · India Land', route: 'Coimbatore → Hexaware India Land' },
+  test: { city: 'Test City', campus: 'the test campus', destShort: 'Hexaware', route: 'Test map' },
+};
+export const cityLabels = (id: MapId | undefined) => CITY_LABELS[id ?? 'chennai'] ?? CITY_LABELS.chennai;
+
 /** Compact JSON as written by tools/mapbuild. */
 export interface MapJson {
-  id: 'chennai';
+  id: 'chennai' | 'coimbatore';
   version: string;
   scale: number;
   anchor: WorldMap['anchor'];

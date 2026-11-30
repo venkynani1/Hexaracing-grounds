@@ -8,8 +8,9 @@ import { eq } from 'drizzle-orm';
 import { eq as eqOp } from 'drizzle-orm';
 import { events, recoverySnapshots, seedCatalogue, startLocations, worldMetadata, type DbHandle } from '@redline/db';
 import { desc as descOp } from 'drizzle-orm';
-import { testMap, type StartLocationInfo, type WorldMap } from '@redline/shared';
+import { cityLabels, testMap, type StartLocationInfo, type WorldMap } from '@redline/shared';
 import { chennaiMap } from '@redline/shared/map/chennai';
+import { coimbatoreMap } from '@redline/shared/map/coimbatore';
 import type { ClientMessage, ServerMessage } from '@redline/shared';
 import { PUBLIC_DEFAULT_SEED, type ServerConfig } from './config';
 import { TokenSigner, safeEqual } from './auth/tokens';
@@ -55,7 +56,6 @@ export interface BuildOptions {
  */
 async function syncMapToDb(db: DbHandle, eventId: string, map: WorldMap) {
   const verifiedAt = map.verifiedAt ? new Date(map.verifiedAt) : new Date();
-  const all = await db.db.select().from(startLocations);
   for (const st of map.starts) {
     const values = {
       name: st.name,
@@ -69,8 +69,13 @@ async function syncMapToDb(db: DbHandle, eventId: string, map: WorldMap) {
     };
     await db.db.insert(startLocations).values({ code: st.code, ...values }).onConflictDoUpdate({ target: startLocations.code, set: values });
   }
-  for (const row of all) if (!map.starts.some((st) => st.code === row.code)) await db.db.update(startLocations).set({ enabled: false }).where(eqOp(startLocations.id, row.id));
+  // Rows of OTHER maps are left alone: the catalogue is shared by every event in the database (a Chennai event and a
+  // Coimbatore event can live side by side). Each server only offers and accepts its own map's codes.
   const [meta] = await db.db.select().from(worldMetadata).where(eqOp(worldMetadata.eventId, eventId)).limit(1);
+  // An event belongs to ONE city for life: restarting it on another map would restore cars onto the wrong roads.
+  const cityOf = (v: string) => v.split('-')[0];
+  if (meta && cityOf(meta.mapVersion) !== cityOf(map.version))
+    throw new Error(`event was created on the "${cityOf(meta.mapVersion)}" map but MAP is "${cityOf(map.version)}" — use a new EVENT_NAME for another city`);
   const metaValues = { anchorLat: map.anchor.lat, anchorLon: map.anchor.lon, worldScale: map.scale, mapVersion: map.version, osmAttribution: map.attribution };
   if (meta) await db.db.update(worldMetadata).set(metaValues).where(eqOp(worldMetadata.id, meta.id));
   else await db.db.insert(worldMetadata).values({ eventId, ...metaValues });
@@ -92,7 +97,7 @@ export async function buildServer(opts: BuildOptions): Promise<BuiltServer> {
   await seedCatalogue(db.db);
   const event = await loadOrCreateEvent(db, config);
   const { clock, autoPaused } = clockFromEventRow(event, now(), config.countdownMs);
-  const map: WorldMap = config.map === 'test' ? testMap() : chennaiMap();
+  const map: WorldMap = config.map === 'test' ? testMap() : config.map === 'coimbatore' ? coimbatoreMap() : chennaiMap();
   await syncMapToDb(db, event.id, map);
   if (process.env.NODE_ENV === 'production' && String(event.seed) === PUBLIC_DEFAULT_SEED)
     console.warn(`[security] event "${event.name}" was created with the PUBLIC default seed — answers are predictable. Use a new EVENT_NAME with a private EVENT_SEED for the real event.`);
@@ -223,6 +228,7 @@ export async function buildServer(opts: BuildOptions): Promise<BuiltServer> {
   });
 
   /* ---------- start locations (M5) ---------- */
+  const mapStartCodes = new Set(map.starts.filter((st) => st.verified).map((st) => st.code));
   app.get('/api/start-locations', async (): Promise<StartLocationInfo[]> => {
     const usage = await registration.startLocationUsage();
     return map.starts.map((st) => {
@@ -243,7 +249,7 @@ export async function buildServer(opts: BuildOptions): Promise<BuiltServer> {
   });
   app.post('/api/team/start-location', async (req) => {
     const s = await requirePlayer(req);
-    await registration.setStartLocation(s.pid, ((req.body ?? {}) as { code?: unknown }).code);
+    await registration.setStartLocation(s.pid, ((req.body ?? {}) as { code?: unknown }).code, mapStartCodes);
     await room.broadcastRoster(s.tid);
     return { ok: true };
   });
@@ -311,6 +317,7 @@ export async function buildServer(opts: BuildOptions): Promise<BuiltServer> {
       finalScore: row.letter.finalScore,
       arrivalStatus: row.letter.arrivalStatus,
       eventName: event.name,
+      campus: cityLabels(map.id).campus,
       date: row.letter.generatedAt.toISOString().slice(0, 10),
     });
     return reply.header('content-type', 'application/pdf').header('content-disposition', `attachment; filename="code-redline-letter.pdf"`).send(Buffer.from(pdf));

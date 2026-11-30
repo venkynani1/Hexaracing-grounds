@@ -1,7 +1,7 @@
 /**
- * OSM extract → CODE REDLINE Chennai map.
- * Input : tools/mapbuild/data/raw/chennai-extract.json (from extract.py; © OpenStreetMap contributors, ODbL 1.0)
- * Output: packages/shared/src/map/chennai.map.json  (a Derivative Database under ODbL — attribution shipped with it)
+ * OSM extract → CODE REDLINE city map (Chennai or Coimbatore; `tsx src/build.ts [chennai|coimbatore]`).
+ * Input : tools/mapbuild/data/raw/<city>-extract.json (from extract.py; © OpenStreetMap contributors, ODbL 1.0)
+ * Output: packages/shared/src/map/<city>.map.json  (a Derivative Database under ODbL — attribution shipped with it)
  */
 import { readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
@@ -25,8 +25,10 @@ import {
 } from '@redline/shared';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
-const RAW = path.join(ROOT, 'tools/mapbuild/data/raw/chennai-extract.json');
-const OUT = path.join(ROOT, 'packages/shared/src/map/chennai.map.json');
+const CITY = (process.argv[2] ?? 'chennai') as 'chennai' | 'coimbatore';
+if (CITY !== 'chennai' && CITY !== 'coimbatore') throw new Error(`unknown city ${CITY}`);
+const RAW = path.join(ROOT, `tools/mapbuild/data/raw/${CITY}-extract.json`);
+const OUT = path.join(ROOT, `packages/shared/src/map/${CITY}.map.json`);
 
 interface RawWay {
   id: number;
@@ -55,8 +57,49 @@ const raw = JSON.parse(readFileSync(RAW, 'utf8')) as {
 };
 
 /* ---------- Verified reference features (exact OSM elements, chosen by inspection of the extract) ---------- */
-const DEST_OSM = 'n6572344272'; // "Hexaware Technologies", office=it, SIPCOT IT Park Siruseri
-const START_OSM: Record<string, { name: string; osm: string }> = {
+interface CityDef {
+  destOsm: string;
+  destName: string;
+  bboxLabel: string;
+  starts: Record<string, { name: string; osm: string }>;
+  /** extra real places a normalised course may pass through (never start locations) */
+  vias?: Record<string, { name: string; osm: string }>;
+  /** reject candidate courses where more than this share of the route runs back along itself (within 150 m) */
+  maxBacktrack?: number;
+}
+const CITY_DEFS: Record<'chennai' | 'coimbatore', CityDef> = {
+  chennai: {
+    destOsm: 'n6572344272', // "Hexaware Technologies", office=it, SIPCOT IT Park Siruseri
+    destName: 'Hexaware Technologies, Siruseri — campus road gate',
+    bboxLabel: '12.58–13.12 N, 80.05–80.32 E',
+    starts: {} as CityDef['starts'], // filled from START_OSM_CHENNAI below
+  },
+  coimbatore: {
+    // OpenStreetMap has no element named "Hexaware" in Coimbatore. The destination is the campus the office is in:
+    // way 171990123 "KGISL India Land" (landuse=commercial; India Land Tech Park / CHIL SEZ, Keeranatham) — the same
+    // element the Hexa Battlegrounds Coimbatore map is centred on. The gate is the nearest public-road node to it.
+    destOsm: 'w171990123',
+    destName: 'Hexaware — India Land Tech Park (CHIL SEZ), Coimbatore — campus road gate',
+    bboxLabel: '10.90–11.34 N, 76.80–77.16 E',
+    starts: {
+      gandhipuram: { name: 'Gandhipuram', osm: 'n295998158' }, // place=suburb
+      coimbatore_junction: { name: 'Coimbatore Junction', osm: 'n13326713960' }, // railway=stop "Coimbatore Junction"
+      airport: { name: 'Coimbatore Airport', osm: 'w128979883' }, // building "Coimbatore International Airport" (terminal)
+      ukkadam: { name: 'Ukkadam', osm: 'n803691379' }, // place=suburb
+      thudiyalur: { name: 'Thudiyalur', osm: 'n247429168' }, // place=suburb
+      sulur: { name: 'Sulur', osm: 'n803091162' }, // place=town
+      mettupalayam: { name: 'Mettupalayam', osm: 'n249984401' }, // place=town
+    },
+    vias: {
+      singanallur: { name: 'Singanallur', osm: 'n802370000' }, // place=suburb
+      annur: { name: 'Annur', osm: 'n778230836' }, // place=town
+      saravanampatti: { name: 'Saravanampatti', osm: 'n1450492159' }, // place=suburb (OSM spelling "Sarvanampatti")
+      keeranatham: { name: 'Keeranatham', osm: 'n1829464870' }, // place=village
+    },
+    maxBacktrack: 0.12,
+  },
+};
+const START_OSM_CHENNAI: Record<string, { name: string; osm: string }> = {
   chennai_central: { name: 'Chennai Central', osm: 'n2481969291' }, // railway=station (Puratchi Thalaivar Dr. M.G. Ramachandran Central)
   guindy: { name: 'Guindy', osm: 'n249497729' }, // place=suburb
   velachery: { name: 'Velachery', osm: 'n14306417136' }, // place=suburb
@@ -65,6 +108,10 @@ const START_OSM: Record<string, { name: string; osm: string }> = {
   kelambakkam: { name: 'Kelambakkam', osm: 'n297473137' }, // place=town
   mahabalipuram: { name: 'Mahabalipuram', osm: 'n6187308686' }, // place=town (Mamallapuram)
 };
+CITY_DEFS.chennai.starts = START_OSM_CHENNAI;
+const DEF = CITY_DEFS[CITY];
+const DEST_OSM = DEF.destOsm;
+const START_OSM = DEF.starts;
 const feature = (osm: string) => {
   const f = raw.features.find((x) => x.osm === osm);
   if (!f) throw new Error(`reference feature ${osm} missing from extract`);
@@ -326,7 +373,7 @@ function build(scale: number) {
     maxZ = Math.max(maxZ, nodesFlat[i + 1]! / 10);
   }
   const bounds: [number, number, number, number] = [Math.floor(minX - 200), Math.ceil(maxX + 200), Math.floor(minZ - 200), Math.ceil(maxZ + 200)];
-  const version = `chennai-osm-${raw.source.includes('tamil_nadu') ? 'tn' : 'x'}-s${scale.toFixed(3)}`;
+  const version = `${CITY}-osm-${raw.source.includes('tamil_nadu') ? 'tn' : 'x'}-s${scale.toFixed(3)}`;
   const net = buildNetwork(version, 3.5, nodesFlat, edgesFlat, names, bounds);
   return { net, nodesFlat, edgesFlat, names, bounds, version };
 }
@@ -342,7 +389,13 @@ function snap(net: RoadNetwork, lat: number, lon: number, scale: number) {
   return { x, z, node, snapM: Math.hypot(n.x - x, n.z - z) / scale };
 }
 
-function spawnGrid(net: RoadNetwork, des: number[]) {
+/**
+ * Six-slot spawn grid on the course. `straight` (Coimbatore; Chennai keeps its shipped grids) moves the grid forward
+ * (≤ 400 m) to the first straight run so no car spawns inside a junction or around a corner, and measures every slot
+ * along its own edge, so short first edges can never stack two cars on one spot.
+ */
+function spawnGrid(net: RoadNetwork, des: number[], straight = false) {
+  if (straight) return straightGrid(net, des);
   const pts = coursePolyline(net, des, 2);
   const slots: { x: number; z: number; heading: number }[] = [];
   const firstLanes = net.edges[des[0]! >> 1]!.lanes;
@@ -362,6 +415,40 @@ function spawnGrid(net: RoadNetwork, des: number[]) {
     slots.push({ x: +lp.x.toFixed(2), z: +lp.z.toFixed(2), heading: +deHeading(net, de).toFixed(4) });
   }
   return slots;
+}
+
+/** Grid placed in edge space on the first straight run of the course (≤ 400 m in), every slot clear of junctions. */
+function straightGrid(net: RoadNetwork, des: number[]) {
+  const turn = (a: number, b: number) => Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b)));
+  const starts: number[] = [0]; // course distance at the start of each de
+  for (let k = 0; k < des.length; k++) starts.push(starts[k]! + net.edges[des[k]! >> 1]!.length);
+  const locate = (d: number) => {
+    let k = 0;
+    while (k < des.length - 1 && starts[k + 1]! <= d) k++;
+    return { k, s: d - starts[k]! };
+  };
+  const place = (from: number, wide: boolean) => {
+    const slots: { x: number; z: number; heading: number }[] = [];
+    const h0 = deHeading(net, des[locate(from + 12).k]!);
+    for (let i = 0; i < 6; i++) {
+      const d = from + 12 + (wide ? Math.floor(i / 2) * 14 + (i % 2) * 7 : i * 14);
+      const { k, s } = locate(d);
+      const de = des[k]!;
+      const e = net.edges[de >> 1]!;
+      if (s > e.length || turn(deHeading(net, de), h0) > 0.2 || (wide && e.lanes < 2)) return null;
+      const a = net.nodes[de & 1 ? e.b : e.a]!;
+      const b = net.nodes[de & 1 ? e.a : e.b]!;
+      if ((a.radius > 0 && s < a.radius + 3) || (b.radius > 0 && e.length - s < b.radius + 3)) return null; // inside a junction
+      const lp = lanePoint(net, de, wide ? i % 2 : 0, s);
+      slots.push({ x: +lp.x.toFixed(2), z: +lp.z.toFixed(2), heading: +deHeading(net, de).toFixed(4) });
+    }
+    return slots;
+  };
+  for (let from = 0; from <= 400; from += 5) {
+    const g = place(from, true) ?? place(from, false);
+    if (g) return g;
+  }
+  return [];
 }
 
 function makeCourse(net: RoadNetwork, start: string, des: number[], via: string[], naturalTimeS: number): CourseDef {
@@ -397,6 +484,33 @@ function overlap(net: RoadNetwork, des: number[]) {
   return dup / Math.max(1, pathLen(net, des));
 }
 
+/** Share of the route that runs back along itself: points within 150 m (real) of a point ≥ 1.5 km earlier. */
+function backtrack(net: RoadNetwork, des: number[], scale: number) {
+  const pts = coursePolyline(net, des, 100 * scale);
+  const cell = 150 * scale;
+  const grid = new Map<string, number[]>();
+  let hit = 0;
+  pts.forEach((p, i) => {
+    const cx = Math.floor(p.x / cell);
+    const cz = Math.floor(p.z / cell);
+    let back = false;
+    for (let a = -1; a <= 1 && !back; a++)
+      for (let b = -1; b <= 1 && !back; b++)
+        for (const j of grid.get(`${cx + a},${cz + b}`) ?? []) {
+          const q = pts[j]!;
+          if (p.d - q.d > 1500 * scale && Math.hypot(p.x - q.x, p.z - q.z) < cell) {
+            back = true;
+            break;
+          }
+        }
+    if (back) hit++;
+    const k = `${cx},${cz}`;
+    (grid.get(k) ?? grid.set(k, []).get(k)!).push(i);
+  });
+  return hit / Math.max(1, pts.length);
+}
+const tooMuchBacktrack = (net: RoadNetwork, des: number[], scale: number) => DEF.maxBacktrack !== undefined && backtrack(net, des, scale) > DEF.maxBacktrack;
+
 function junctionLabel(net: RoadNetwork, node: number) {
   const names = new Set<string>();
   for (const e of net.edges) if ((e.a === node || e.b === node) && e.name) names.add(e.name);
@@ -411,6 +525,7 @@ function refine(
   destNode: number,
   ratio: number,
   T: number,
+  scale: number,
 ) {
   // Candidate junctions: signalised, on primary-or-better roads, within reach of the course, sampled deterministically.
   const majorNode = new Set<number>();
@@ -444,7 +559,11 @@ function refine(
   scored.sort((a, b) => Math.abs(a.est - T) - Math.abs(b.est - T));
   let out = best;
   let err = Math.abs(best.est - T);
-  for (const c of scored.slice(0, 8)) {
+  let tried = 0;
+  for (const c of scored) {
+    if (tried >= 8) break;
+    if (tooMuchBacktrack(net, c.des, scale)) continue;
+    tried++;
     const t = driveReference(net, c.des).timeS;
     if (Math.abs(t - T) < err) (err = Math.abs(t - T)), (out = { ...c, est: t });
   }
@@ -548,12 +667,12 @@ function main() {
   }
   const r = result!;
   const out: MapJson = {
-    id: 'chennai',
+    id: CITY,
     version: r.version,
     scale,
     anchor: { lat: LAT0, lon: LON0, name: dest.name, osm: DEST_OSM },
     attribution: '© OpenStreetMap contributors (ODbL 1.0)',
-    source: `${raw.source}; roads motorway–tertiary within bbox 12.58–13.12 N, 80.05–80.32 E`,
+    source: `${raw.source}; roads motorway–tertiary within bbox ${DEF.bboxLabel}`,
     verifiedAt: new Date().toISOString(),
     laneWidth: 3.5,
     bounds: r.bounds,
@@ -585,7 +704,7 @@ function attempt(scale: number, T: number) {
   const dsnap = snap(net, dest.lat, dest.lon, scale);
   if (!dsnap || dsnap.snapM > SNAP_LIMIT_M) throw new Error(`destination not on the road graph (${dsnap?.snapM} m)`);
   // The gate is the nearest drivable public-road node to the OSM office node (campus roads aren't in the graph).
-  const destination = { name: 'Hexaware Technologies, Siruseri — campus road gate', osm: DEST_OSM, lat: dest.lat, lon: dest.lon, x: +dsnap.x.toFixed(1), z: +dsnap.z.toFixed(1), node: dsnap.node };
+  const destination = { name: DEF.destName, osm: DEST_OSM, lat: dest.lat, lon: dest.lon, x: +dsnap.x.toFixed(1), z: +dsnap.z.toFixed(1), node: dsnap.node };
   const starts: StartLocationDef[] = [];
   const natural: Record<string, { des: number[]; timeS: number }> = {};
   for (const [code, ref] of Object.entries(START_OSM)) {
@@ -609,8 +728,14 @@ function attempt(scale: number, T: number) {
 
   // Route normalisation: extend shorter routes through disclosed landmarks until reference time ≈ T.
   const landmarks = starts.filter((s) => s.verified);
+  const viaOnly: { code: string; name: string; node: number }[] = [];
+  for (const [code, ref] of Object.entries(DEF.vias ?? {})) {
+    const f = feature(ref.osm);
+    const sn = snap(net, f.lat, f.lon, scale);
+    if (sn && sn.snapM <= SNAP_LIMIT_M && dijkstra(net, sn.node, destination.node)) viaOnly.push({ code, name: ref.name, node: sn.node });
+  }
   STOPS_BY_NAME.clear();
-  for (const l of landmarks) STOPS_BY_NAME.set(l.name, l.node);
+  for (const l of [...landmarks, ...viaOnly]) STOPS_BY_NAME.set(l.name, l.node);
   const courses: Record<string, CourseDef> = {};
   for (const s of landmarks) {
     const nat = natural[s.code]!;
@@ -624,7 +749,7 @@ function attempt(scale: number, T: number) {
         return legs.get(k)!;
       };
       const cands: { des: number[]; via: string[]; est: number }[] = [];
-      const others = landmarks.filter((l) => l.code !== s.code);
+      const others: { code: string; name: string; node: number }[] = [...landmarks.filter((l) => l.code !== s.code), ...viaOnly];
       const seqs: (typeof others)[] = [];
       for (const a of others) {
         seqs.push([a]);
@@ -649,16 +774,21 @@ function attempt(scale: number, T: number) {
       cands.sort((a, b) => Math.abs(a.est - T) - Math.abs(b.est - T));
       // Exact reference time for the best few estimates.
       let bestErr = Math.abs(best.est - T);
-      for (const c of cands.slice(0, 6)) {
+      let tried = 0;
+      for (const c of cands) {
+        if (tried >= 6) break;
+        if (tooMuchBacktrack(net, c.des, scale)) continue;
+        tried++;
         const t = driveReference(net, c.des).timeS;
         if (Math.abs(t - T) < bestErr) (bestErr = Math.abs(t - T)), (best = { des: c.des, via: c.via, est: t });
       }
     }
     // Refinement: insert one real signalised major junction (named by its roads) if still > 3% off target.
-    if (Math.abs(best.est - T) / T > 0.03) best = refine(net, s, best, destination.node, ratio, T);
+    if (Math.abs(best.est - T) / T > 0.03) best = refine(net, s, best, destination.node, ratio, T, scale);
+    if (DEF.maxBacktrack !== undefined) console.log(`[mapbuild] ${s.code}: backtrack ${(backtrack(net, best.des, scale) * 100).toFixed(0)} %`);
     const course = makeCourse(net, s.code, best.des, best.via, nat.timeS);
     courses[s.code] = course;
-    s.spawn = spawnGrid(net, best.des);
+    s.spawn = spawnGrid(net, best.des, CITY !== 'chennai');
     if (s.spawn.length < 6) {
       s.verified = false;
       s.reason = 'spawn grid has fewer than 6 slots';

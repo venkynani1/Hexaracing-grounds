@@ -261,7 +261,7 @@ export class RegistrationService {
    * Captain picks the squad's start location before START. Only verified + enabled locations with free
    * capacity are selectable (capacity enforced under row locks).
    */
-  async setStartLocation(actorPlayerId: string, code: unknown) {
+  async setStartLocation(actorPlayerId: string, code: unknown, thisMap?: ReadonlySet<string>) {
     if (typeof code !== 'string') throw badRequest('INVALID_START', 'Choose a start location');
     if (!this.registrationOpen()) throw conflict('EVENT_STARTED', 'Start locations are locked once the host presses START');
     await this.db.transaction(async (tx) => {
@@ -271,6 +271,8 @@ export class RegistrationService {
       const [loc] = await tx.select().from(startLocations).where(eq(startLocations.code, code)).for('update');
       if (!loc) throw notFound('UNKNOWN_START', 'Unknown start location');
       if (!loc.enabled || !loc.verifiedAt) throw conflict('START_DISABLED', `${loc.name} is not available (not verified)`);
+      // The catalogue table is shared by every event in the database: another city's locations are never selectable here.
+      if (thisMap && !thisMap.has(loc.code)) throw conflict('START_DISABLED', `${loc.name} is not on this event's map`);
       const [team] = await tx.select().from(teams).where(eq(teams.id, actor.teamId)).for('update');
       if (team!.startLocationId === loc.id) return;
       const [{ count }] = (await tx

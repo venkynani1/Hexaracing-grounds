@@ -25,10 +25,10 @@ export const LEVELS: readonly Level[] = [
 ];
 
 /** Event stage label for any elapsed time (levels, plus departure and the Hexaware finale around them). */
-export function stageAt(elapsedMs: number): { level: Level | null; label: string } {
+export function stageAt(elapsedMs: number, city = 'Chennai'): { level: Level | null; label: string } {
   const level = LEVELS.find((l) => elapsedMs >= l.startMs && elapsedMs < l.endMs) ?? null;
   if (level) return { level, label: `Level ${level.n} · ${level.title}` };
-  if (elapsedMs < LEVELS[0]!.startMs) return { level: null, label: 'Chennai Departure' };
+  if (elapsedMs < LEVELS[0]!.startMs) return { level: null, label: `${city} Departure` };
   if (elapsedMs < 55 * MIN) return { level: null, label: 'Hexaware Gate' };
   if (elapsedMs < 58 * MIN) return { level: null, label: 'Welcome Convoy' };
   return { level: null, label: 'Championship Reveal' };

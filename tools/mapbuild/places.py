@@ -2,14 +2,15 @@
 Extract named PLACES (suburbs, neighbourhoods, localities, villages, towns) inside the Chennai bbox from an OSM PBF.
 Used for in-game area names and roadside place-name boards. Data © OpenStreetMap contributors, ODbL 1.0.
 
-Usage: python3 tools/mapbuild/places.py tools/mapbuild/data/raw/tamil_nadu.osm.pbf tools/mapbuild/data/raw/chennai-places.json
+Usage: python3 tools/mapbuild/places.py <tamil_nadu.osm.pbf> <out.json> [chennai|coimbatore]
 """
 import json
 import sys
 
 import osmium
 
-BBOX = (12.58, 80.05, 13.12, 80.32)  # must match extract.py
+BBOXES = {'chennai': (12.58, 80.05, 13.12, 80.32), 'coimbatore': (10.90, 76.80, 11.34, 77.16)}  # must match extract.py
+BBOX = BBOXES[sys.argv[3] if len(sys.argv) > 3 else 'chennai']
 KINDS = {'city', 'town', 'suburb', 'quarter', 'neighbourhood', 'village', 'locality', 'hamlet'}
 
 

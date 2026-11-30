@@ -17,7 +17,9 @@ export function Credits() {
         classes, lanes, one-way flags, signals, verified start locations and courses) is made available under the ODbL as well.
       </p>
       <p>
-        Chennai is shown at a <b>uniform 85% scale</b> so the 60-minute event fits; relative geography is preserved. Not every lane,
+        The Coimbatore edition uses the same Tamil Nadu extract (file dated 29 Nov 2026) and is shown at a <b>uniform 96% scale</b>; its
+        destination is anchored on the OpenStreetMap campus outline “KGISL India Land” (India Land Tech Park) — the office position inside the
+        campus is not surveyed. Chennai is shown at a <b>uniform 85% scale</b> so the 60-minute event fits; relative geography is preserved. Not every lane,
         building or structure is geographically exact. Building placement is procedural (shared with the server's collision); buildings are not real-world replicas.
       </p>
       <h2>3D assets &amp; textures</h2>

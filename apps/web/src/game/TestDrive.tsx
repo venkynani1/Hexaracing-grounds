@@ -64,8 +64,9 @@ export default function TestDrive({ map }: { map: WorldMap }) {
     if (fixedRes) game.lockResolution(Number(fixedRes));
     game.setCameraMode((params.get('cam') as CameraMode) || 'chase');
     void game.ready.then(() => game.scene.whenReadyAsync()).then(() => ((readyAt = performance.now()), (loadedRef.current = true), setLoaded(true)));
-    // Spawn on the real final approach (Rajiv Gandhi Salai / OMR towards Siruseri), N km before the gate.
-    const course = Object.values(map.courses)[0]!;
+    // Spawn on the real final approach to the Hexaware gate (Chennai: Rajiv Gandhi Salai / OMR towards Siruseri),
+    // N km before the gate. `?course=<start code>` picks another course of the same map.
+    const course = map.courses[params.get('course') ?? ''] ?? Object.values(map.courses)[0]!;
     const pts = coursePolyline(net, course.des);
     const total = pts[pts.length - 1]!.d;
     const km = Number(params.get('km') ?? 2.2);

@@ -3,6 +3,11 @@
 One page for the host. Server = GitHub Codespace `psychic-space-chainsaw` (port 2567). Web = https://code-redline.vercel.app.
 Projector = `/projector`, host dashboard = `/host` (both need the host key). Details and incident table: `docs/RUNBOOK.md`.
 
+## Coimbatore edition
+Same checklist; start the server with a NEW event name and the Coimbatore map (remembered for later restarts):
+`EVENT_NAME="Hexa Racing Grounds Coimbatore" MAP=coimbatore bash .devcontainer/start-server.sh` — details in `docs/COIMBATORE.md`.
+The projector lobby must read **Coimbatore → Hexaware India Land** and the start picker must list Gandhipuram … Mettupalayam.
+
 ## The day before
 - [ ] **New event name + private seed.** In the codespace terminal:
       `cd /workspaces/Hexaracing-grounds && git pull && npm install && EVENT_NAME="Hexa Racing Grounds" bash .devcontainer/start-server.sh`

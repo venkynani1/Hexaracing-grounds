@@ -205,7 +205,7 @@ export interface MapMessage {
 export interface WorldInfo {
   seed: string;
   mapVersion: string;
-  map: 'test' | 'chennai';
+  map: 'test' | 'chennai' | 'coimbatore';
 }
 
 export interface StartLocationInfo {

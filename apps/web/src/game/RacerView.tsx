@@ -20,6 +20,7 @@ import {
   type SquadView,
   type WorldState,
   stationExclusions,
+  cityLabels,
 } from '@redline/shared';
 import { InputState } from './input';
 import { api } from '../lib/api';
@@ -329,7 +330,7 @@ export default function RacerView(props: RacerViewProps) {
       <canvas ref={canvasRef} className="game-canvas" data-testid="game-canvas" touch-action="none" />
       {error && <div className="racer-error">{error}</div>}
       <RaceClock
-        phase={clock?.status === 'LIVE' ? stageAt(clock.elapsedMs).label || phase?.label || '' : clock?.status === 'COUNTDOWN' ? 'Ignition' : clock?.status ?? ''}
+        phase={clock?.status === 'LIVE' ? stageAt(clock.elapsedMs, cityLabels(props.map.id).city).label || phase?.label || '' : clock?.status === 'COUNTDOWN' ? 'Ignition' : clock?.status ?? ''}
         time={clock?.status === 'COUNTDOWN' ? String(Math.ceil(clock.countdownRemainingMs / 1000)) : formatClock(elapsed)}
       />
       {hud && (hud.road || hud.area) && (
@@ -419,7 +420,7 @@ export default function RacerView(props: RacerViewProps) {
         </div>
       )}
       <a className="rh-attrib" href="/credits" target="_blank" rel="noreferrer" data-testid="osm-attribution">
-        {props.map.id === 'chennai' ? `Map data ${props.map.attribution} · Chennai at ${Math.round(props.map.scale * 100)}% scale · credits` : 'Synthetic test map'}
+        {props.map.id !== 'test' ? `Map data ${props.map.attribution} · ${cityLabels(props.map.id).city} at ${Math.round(props.map.scale * 100)}% scale · credits` : 'Synthetic test map'}
       </a>
     </div>
   );

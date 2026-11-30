@@ -1,8 +1,8 @@
 """
-Extract the Chennai corridor road network + reference features from an OpenStreetMap PBF.
+Extract a city's road network + reference features from an OpenStreetMap PBF.
 Data © OpenStreetMap contributors, available under the Open Database License (ODbL 1.0).
 
-Usage: python3 tools/mapbuild/extract.py tools/mapbuild/data/raw/tamil_nadu.osm.pbf tools/mapbuild/data/chennai-extract.json
+Usage: python3 tools/mapbuild/extract.py <tamil_nadu.osm.pbf> <out.json> [chennai|coimbatore]
 """
 import json
 import re
@@ -28,12 +28,43 @@ FEATURE_PATTERNS = {
     'mahabalipuram': re.compile(r'^(mahabalipuram|mamallapuram)', re.I),
     'siruseri': re.compile(r'^siruseri', re.I),
 }
+# Coimbatore edition — destination: Hexaware at India Land Tech Park (CHIL SEZ), Saravanampatti / Keeranatham.
+CITIES = {
+    'chennai': {'bbox': BBOX, 'patterns': FEATURE_PATTERNS, 'pins': set()},
+    'coimbatore': {
+        'bbox': (10.90, 76.80, 11.34, 77.16),  # Podanur … Mettupalayam, Vadavalli … Sulur
+        'patterns': {
+            'hexaware': re.compile(r'hexaware', re.I),
+            'india_land': re.compile(r'(india ?land|chil[ -]?sez|kgisl)', re.I),
+            'gandhipuram': re.compile(r'^gandhipuram', re.I),
+            'coimbatore_junction': re.compile(r'^coimbatore (junction|main)', re.I),
+            'airport': re.compile(r'^coimbatore international airport', re.I),
+            'ukkadam': re.compile(r'^ukkadam', re.I),
+            'thudiyalur': re.compile(r'^thudiyalur', re.I),
+            'sulur': re.compile(r'^sulur', re.I),
+            'mettupalayam': re.compile(r'^mettupalayam', re.I),
+            'singanallur': re.compile(r'^singanallur', re.I),
+            'annur': re.compile(r'^annur', re.I),
+            'saravanampatti': re.compile(r'^saravanampatti', re.I),
+            'keeranatham': re.compile(r'^keeranatham', re.I),
+        },
+        # Exact OSM elements always kept (same ids the Hexa Battlegrounds Coimbatore map was verified against).
+        'pins': {'w171990123', 'w236700279', 'w28927870', 'n295998158', 'n247429168', 'n249984401', 'n1450492159', 'n1829464870'},
+    },
+}
+PINS = set()
 KEEP_FEATURE_TAGS = ('place', 'railway', 'office', 'landuse', 'amenity', 'building', 'public_transport', 'highway', 'tourism', 'historic')
 
 
 def inside(lat, lon):
     s, w, n, e = BBOX
     return s <= lat <= n and w <= lon <= e
+
+
+def use_city(city):
+    global BBOX, FEATURE_PATTERNS, PINS
+    c = CITIES[city]
+    BBOX, FEATURE_PATTERNS, PINS = c['bbox'], c['patterns'], c['pins']
 
 
 class Handler(osmium.SimpleHandler):
@@ -87,6 +118,10 @@ class Handler(osmium.SimpleHandler):
 
     def _feature(self, kind, oid, tags, lat, lon):
         name = tags.get('name:en') or tags.get('name')
+        if f'{kind}{oid}' in PINS:
+            kept = {k: tags.get(k) for k in KEEP_FEATURE_TAGS if tags.get(k)}
+            self.features.append({'key': 'pin', 'osm': f'{kind}{oid}', 'name': name or '', 'tags': kept, 'lat': round(lat, 7), 'lon': round(lon, 7)})
+            return
         if not name:
             return
         for key, pat in FEATURE_PATTERNS.items():
@@ -97,11 +132,14 @@ class Handler(osmium.SimpleHandler):
 
 def main():
     src, out = sys.argv[1], sys.argv[2]
+    city = sys.argv[3] if len(sys.argv) > 3 else 'chennai'
+    use_city(city)
     h = Handler()
     h.apply_file(src, locations=True, idx='flex_mem')
     data = {
         'source': 'OpenStreetMap extract tamil_nadu (download.openstreetmap.fr)',
         'license': 'ODbL 1.0 — © OpenStreetMap contributors',
+        'city': city,
         'bbox': BBOX,
         'ways': h.ways,
         'signals': h.signals,

@@ -10,9 +10,11 @@ import { fileURLToPath } from 'node:url';
 import { AREA_RADIUS_M, AreaIndex, coursePolyline, decodeMap, nearestEdge, type AreaDef, type AreaKind, type MapJson, type PlacesJson, type RouteSign } from '@redline/shared';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
-const RAW = path.join(ROOT, 'tools/mapbuild/data/raw/chennai-places.json');
-const MAP = path.join(ROOT, 'packages/shared/src/map/chennai.map.json');
-const OUT = path.join(ROOT, 'packages/shared/src/map/chennai.places.json');
+const CITY = process.argv[2] ?? 'chennai';
+const DEST_LABEL = CITY === 'coimbatore' ? 'Hexaware · India Land' : 'Hexaware · Siruseri';
+const RAW = path.join(ROOT, `tools/mapbuild/data/raw/${CITY}-places.json`);
+const MAP = path.join(ROOT, `packages/shared/src/map/${CITY}.map.json`);
+const OUT = path.join(ROOT, `packages/shared/src/map/${CITY}.places.json`);
 const DEG = Math.PI / 180;
 const R = 6371008.8;
 const RANK: Record<AreaKind, number> = { city: 0, town: 1, suburb: 2, quarter: 3, neighbourhood: 4, village: 5, locality: 6, hamlet: 7 };
@@ -115,7 +117,7 @@ for (const { id, pts, des } of polys) {
       if (n && n !== here) next = n;
     }
     const km = (total - s) / 1000 / S;
-    signs.push({ course: id, kind: 'direction', ...v, s: Math.round(s), title: `Hexaware · Siruseri  ${km < 1 ? '<1' : km.toFixed(0)} km`, sub: next ? `Next: ${next}` : undefined });
+    signs.push({ course: id, kind: 'direction', ...v, s: Math.round(s), title: `${DEST_LABEL}  ${km < 1 ? '<1' : km.toFixed(0)} km`, sub: next ? `Next: ${next}` : undefined });
   }
 }
 

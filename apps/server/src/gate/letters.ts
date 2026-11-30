@@ -12,6 +12,8 @@ export interface OfferLetterData {
   arrivalStatus: string;
   eventName: string;
   date: string;
+  /** where the Hexaware gate of this edition is (plain text), e.g. 'Siruseri' */
+  campus?: string;
 }
 
 /** Characters the standard PDF font can't encode are replaced (documented limitation: non-Latin names). */
@@ -63,7 +65,7 @@ export async function buildOfferLetterPdf(d: OfferLetterData): Promise<Uint8Arra
   for (const line of [
     `Congratulations on completing ${d.eventName}. On behalf of the race control team, we are delighted`,
     'to recognise your part in the squad that raced, decoded, survived and arrived at the Hexaware gate',
-    'in Siruseri. This letter commemorates your game result and has no other meaning.',
+    `in ${d.campus ?? 'Siruseri'}. This letter commemorates your game result and has no other meaning.`,
   ]) {
     text(line);
     y -= 16;
