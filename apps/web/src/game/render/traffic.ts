@@ -121,7 +121,7 @@ class TrafficLook extends MaterialPluginBase {
           if (kind == 1) surfaceAlbedo = 0.3 * cabin(vBody, normalize(vSight));
           #endif
           float low = 1.0 - smoothstep(0.25, 1.15, vBody.y);
-          surfaceAlbedo = mix(surfaceAlbedo, vec3(0.24, 0.19, 0.13), clamp(low * (0.2 + 0.55 * dirt) + 0.1 * dirt, 0.0, 0.7) * (kind == 1 || kind == 2 ? 0.35 : 1.0));
+          surfaceAlbedo = mix(surfaceAlbedo, vec3(0.24, 0.19, 0.13), clamp(low * (0.2 + 0.55 * dirt) + 0.1 * dirt, 0.0, 0.7) * (kind == 1 ? 0.35 : kind == 2 ? 0.2 : 1.0));
         }`,
       CUSTOM_FRAGMENT_UPDATE_METALLICROUGHNESS: `
         {
@@ -251,6 +251,7 @@ interface Entry {
   mesh: InstancedMesh;
   motion: VehicleMotion;
   length: number;
+  width: number;
   seen: number;
 }
 
@@ -261,6 +262,7 @@ export class TrafficRenderer {
   private readonly beams: Mesh;
   private readonly beamMat: StandardMaterial;
   private readonly pool = new Map<number, Entry>();
+  private readonly ground: Mesh;
   private night = 0;
   private lastAt = 0;
   private frame = 0;
@@ -273,14 +275,15 @@ export class TrafficRenderer {
     this.mat.roughness = 0.5;
     this.look = new TrafficLook(this.mat, noiseTexture(scene));
     [this.beams, this.beamMat] = headlightPools(scene);
+    this.ground = groundShade(scene);
   }
 
-  private model(type: number, id: number): { mesh: Mesh; length: number } {
+  private model(type: number, id: number): { mesh: Mesh; length: number; width: number } {
     const kind = TRAFFIC_TYPE_BY_CODE[type] ?? 'car';
     const m = TRAFFIC_MODELS[kind][modelIndex(kind, id)]!;
     let mesh = this.models.get(m.key);
     if (!mesh) this.models.set(m.key, (mesh = mergeParts(`traffic-${m.key}`, modelParts(this.scene, m), this.mat)));
-    return { mesh, length: m.length };
+    return { mesh, length: m.length, width: m.width };
   }
 
   /** 0 day … 1 night: head and tail lamps, and their light on the road. */
@@ -297,15 +300,16 @@ export class TrafficRenderer {
     this.frame++;
     const blink = now % 740 < 400;
     const beams: number[] = [];
+    const shade: number[] = [];
     for (const t of items) {
       let e = this.pool.get(t.id);
       if (!e) {
-        const { mesh, length } = this.model(t.type, t.id);
+        const { mesh, length, width } = this.model(t.type, t.id);
         const inst = mesh.createInstance(`tr${t.id}`);
         inst.isPickable = false;
         inst.instancedBuffers['motion'] = new Vector4();
         inst.instancedBuffers['tint'] = tintOf(mesh.name, t);
-        e = { mesh: inst, length, motion: new VehicleMotion(t, length * 0.58, t.type === 1), seen: 0 };
+        e = { mesh: inst, length, width, motion: new VehicleMotion(t, length * 0.58, t.type === 1), seen: 0 };
         this.pool.set(t.id, e);
       }
       // Out of view for a while: start again from here rather than from where it was last seen.
@@ -317,12 +321,19 @@ export class TrafficRenderer {
       e.mesh.rotation.set(m.pitch, t.heading, m.roll);
       (e.mesh.instancedBuffers['motion'] as Vector4).set(m.rolled, m.steer, m.braking ? 1 : 0, t.type === AMBULANCE ? (now % 360 < 180 ? 1 : -1) : blink ? (t.turn ?? 0) : 0);
       e.mesh.setEnabled(true);
+      const sin = Math.sin(t.heading);
+      const cos = Math.cos(t.heading);
+      const w = e.width * 1.22;
+      const l = e.length * 1.08;
+      shade.push(cos * w, 0, -sin * w, 0, 0, 1, 0, 0, sin * l, 0, cos * l, 0, t.x, 0.032, t.z, 1);
       if (this.night > 0.3) {
         const reach = e.length / 2;
         Matrix.RotationY(t.heading).setTranslationFromFloats(t.x + Math.sin(t.heading) * reach, 0.05, t.z + Math.cos(t.heading) * reach).asArray().forEach((v) => beams.push(v));
       }
     }
     for (const e of this.pool.values()) if (e.seen !== this.frame) e.mesh.setEnabled(false);
+    this.ground.setEnabled(shade.length > 0);
+    if (shade.length) this.ground.thinInstanceSetBuffer('matrix', new Float32Array(shade), 16, false);
     this.beams.setEnabled(beams.length > 0);
     if (beams.length) this.beams.thinInstanceSetBuffer('matrix', new Float32Array(beams), 16, false);
   }
@@ -332,6 +343,7 @@ export class TrafficRenderer {
     this.pool.clear();
     for (const mesh of this.templateMeshes) mesh.dispose();
     this.beams.dispose(false, true);
+    this.ground.dispose(false, true);
   }
 
   /** Vehicles close enough to throw a shadow inside the shadow map around (x, z). */
@@ -351,6 +363,37 @@ function tintOf(name: string, t: TrafficItem) {
   const list = t.type === 1 ? BIKE_COLOURS : t.type === 2 ? COACH_COLOURS : t.type === 3 || t.type === 4 ? TRUCK_COLOURS : CAR_COLOURS;
   const c = FLEET.has(name.replace('traffic-', '')) ? CAR_COLOURS[0]! : list[Math.floor(own * list.length)]!;
   return new Vector4(linear(c[0]), linear(c[1]), linear(c[2]), own);
+}
+
+/** The dark under a vehicle, which is what makes its tyres stand on the road: one soft quad each, one draw call in all. */
+function groundShade(scene: Scene): Mesh {
+  const N = 48;
+  const px = new Uint8Array(N * N * 4);
+  const soft = (v: number, edge: number) => Math.min(1, Math.max(0, (1 - Math.abs(v)) / edge)) ** 1.4;
+  for (let y = 0, i = 3; y < N; y++) for (let x = 0; x < N; x++, i += 4) px[i] = 190 * soft((x + 0.5) / N * 2 - 1, 0.4) * soft((y + 0.5) / N * 2 - 1, 0.16);
+  const tex = RawTexture.CreateRGBATexture(px, N, N, scene, true, false, Texture.TRILINEAR_SAMPLINGMODE);
+  tex.hasAlpha = true;
+  tex.wrapU = tex.wrapV = Texture.CLAMP_ADDRESSMODE;
+  const mat = new StandardMaterial('traffic-shade', scene);
+  mat.disableLighting = true;
+  mat.diffuseTexture = tex;
+  mat.useAlphaFromDiffuseTexture = true;
+  mat.emissiveColor = Color3.Black();
+  mat.specularColor = Color3.Black();
+  mat.zOffset = -2;
+  mat.backFaceCulling = false;
+  const m = new Mesh('traffic-shade', scene);
+  const vd = new VertexData();
+  vd.positions = [-0.5, 0, -0.5, 0.5, 0, -0.5, 0.5, 0, 0.5, -0.5, 0, 0.5];
+  vd.uvs = [0, 0, 1, 0, 1, 1, 0, 1];
+  vd.normals = [0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0];
+  vd.indices = [0, 2, 1, 0, 3, 2];
+  vd.applyToMesh(m);
+  m.material = mat;
+  m.isPickable = false;
+  m.alwaysSelectAsActiveMesh = true;
+  m.setEnabled(false);
+  return m;
 }
 
 /** The light a pair of headlamps throws on the road ahead: one soft additive quad per vehicle, one draw call in all. */

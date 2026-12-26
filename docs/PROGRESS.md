@@ -2,6 +2,14 @@
 
 Update this at the end of every session: what runs, what's tested, what's next, open risks.
 
+## 2026-12-26 — Tyre check
+
+- Squad cars: the source model's front wheels were made about 25° turned, so they pointed sideways when driving straight and
+  wobbled as they rolled. `modelledSteer` finds the angle and `buildCarTemplate` sets them straight, at every detail level.
+  Brake callipers no longer spin. The front wheels turn fully when parking and under 6° at 100 km/h, as the physics does.
+- Traffic: clearer rims, and a soft dark patch under every vehicle (one draw call), so tyres stand on the road.
+- Verified: 257/257 unit and integration, 11/11 Playwright, typecheck, build. The car physics did not change. Not run on a real phone.
+
 ## 2026-12-26 — Realism, stage 6: speed, engine sound, cameras, role links
 
 - Low preset is faster with the same look: surfaces drop their relief textures, the unlit headlamp is off by day, and large
