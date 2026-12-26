@@ -5,6 +5,12 @@ test.describe.configure({ mode: 'serial' });
 let racerPage: Page;
 let squadPages: { captain: Page; racer: Page; engineer: Page; deceiver: Page };
 
+// The phones, host and projector opened here outlive each test on purpose. Close them at the end: four of them are
+// rendering the 3D finale by then, and left open they take the CPU from every spec that runs afterwards.
+test.afterAll(async ({ browser }) => {
+  await Promise.all(browser.contexts().map((c) => c.close()));
+});
+
 async function newPage(browser: Browser): Promise<Page> {
   const ctx = await browser.newContext();
   return ctx.newPage();
