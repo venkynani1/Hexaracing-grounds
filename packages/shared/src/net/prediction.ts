@@ -3,6 +3,7 @@ import {surface} from '../sim/surface';
 import type { VehicleCode } from '../enums';
 import type { InputMessage, InputTuple, NetCar, Snapshot } from '../protocol';
 import { applyImpact, driveEnv, NEUTRAL_INPUT, stepVehicle, VEHICLES, wrapAngle, type VehicleInput, type VehicleState } from '../sim/vehicle';
+import { resolveTraffic, type TrafficBody } from '../sim/collide';
 import { isOnRoad, resolveStatic, type Building, type RoadNetwork } from '../sim/road';
 import { applyBuffs, type BuffKind } from '../squad';
 
@@ -72,6 +73,18 @@ export class Predictor {
     this.prev = this.state;
     this.state = this.simulate(this.state, input);
     return seq;
+  }
+
+  /** Practice modes have no server: collide with the local traffic by the server's own rule. Returns the hardest hit. */
+  hitTraffic(bodies: readonly TrafficBody[]): number {
+    let impact = 0;
+    for (const b of bodies) {
+      if (!this.state) break;
+      const hit = resolveTraffic(this.state, b, this.params, DT);
+      this.state = hit.state;
+      impact = Math.max(impact, hit.impact);
+    }
+    return impact;
   }
 
   onSnapshot(snap: Snapshot) {

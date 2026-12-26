@@ -295,18 +295,7 @@ export default function SliceDrive({ map }: { map: WorldMap }) {
           p.step(inp);
           const s = p.state!;
           traffic!.step(STEP, simMs, [{ x: s.x, z: s.z }]);
-          for (const t of traffic!.poses()) {
-            const dx = s.x - t.x;
-            const dz = s.z - t.z;
-            const d = Math.hypot(dx, dz);
-            const rr = t.type === 'bus' ? 4.2 : 2.4;
-            if (d > 0.01 && d < rr) {
-              s.x += (dx / d) * (rr - d);
-              s.z += (dz / d) * (rr - d);
-              s.vx *= 0.6;
-              s.vz *= 0.6;
-            }
-          }
+          p.hitTraffic(traffic!.poses());
           // keep the six cars around the player: anything far behind or outside the slice is recycled onto the
           // drive path 60–260 m ahead (out of sight in the haze), so there is always traffic to drive through
           {

@@ -127,6 +127,9 @@ export function edgeHalfWidth(lanes: number, oneway: boolean, laneWidth: number)
   return (oneway ? (lanes * laneWidth) / 2 : lanes * laneWidth) + 1;
 }
 
+/** Stop line to the edge of the road being crossed, m: 1.2 gap + 3 m crossing + margin. */
+const SIGNAL_SETBACK = 4.8;
+
 /** Build the runtime network from flat arrays (used by the decoder AND by mapbuild, so both agree exactly). */
 export function buildNetwork(
   version: string,
@@ -168,7 +171,8 @@ export function buildNetwork(
   }
   for (const n of nodes) {
     const inc = incident[n.id]!;
-    if (inc.length >= 3) n.radius = Math.max(...inc.map((id) => edges[id]!.halfWidth)) + 2;
+    // Signalised junctions leave room for a 3 m pedestrian crossing between the stop line and the road being crossed.
+    if (inc.length >= 3) n.radius = Math.max(...inc.map((id) => edges[id]!.halfWidth)) + (n.signal ? SIGNAL_SETBACK : 2);
     else n.signal = false; // signals only at real junctions
     const first = edges[inc[0] ?? -1];
     if (first) {

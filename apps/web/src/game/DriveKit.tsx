@@ -9,6 +9,7 @@ import {
   type RoadNetwork,
   type VehicleInput,
 } from '@redline/shared';
+import { DriveAudio, type DriveSound } from './audio/DriveAudio';
 
 // Optional driver aids modify only the driver's inputs, never server state or checkpoints.
 export function assist(i: VehicleInput, s: VehicleState, net: RoadNetwork, ms: number, seed: string, rain: boolean) {
@@ -38,16 +39,17 @@ export function assist(i: VehicleInput, s: VehicleState, net: RoadNetwork, ms: n
 export function DriveKit({
   rain,
   hood,
-  speed,
   health,
   aid,
   night,
   toggleNight,
   active = true,
+  sound: live,
 }: {
+  /** What the car is doing right now, written every frame by the render loop. */
+  sound: MutableRefObject<DriveSound>;
   rain: boolean;
   hood: boolean;
-  speed: number;
   health: number;
   aid: MutableRefObject<boolean>;
   night?: boolean;
@@ -57,47 +59,33 @@ export function DriveKit({
   const [sound, setSound] = useState(false),
     [help, setHelp] = useState(false),
     [wipe, setWipe] = useState(true);
-  const engine = useRef<{ ctx: AudioContext; g: GainNode; o: OscillatorNode; f: BiquadFilterNode } | null>(null);
+  const audio = useRef<DriveAudio | null>(null);
   const prev = useRef(100),
     layer = useRef<HTMLDivElement>(null);
   function toggle() {
-    if (engine.current) {
-      void engine.current.ctx.close();
-      engine.current = null;
+    if (audio.current) {
+      audio.current.close();
+      audio.current = null;
       setSound(false);
       return;
     }
-    const ctx = new AudioContext();
-    void ctx.resume();
-    const g = ctx.createGain(),
-      o = ctx.createOscillator(),
-      f = ctx.createBiquadFilter();
-    o.type = 'sawtooth';
-    o.frequency.value = 38;
-    g.gain.value = 0.025;
-    f.type = 'lowpass';
-    f.frequency.value = 145;
-    o.connect(f).connect(g).connect(ctx.destination);
-    o.start();
-    engine.current = { ctx, g, o, f };
+    audio.current = new DriveAudio();
     setSound(true);
   }
   useEffect(
     () => () => {
-      void engine.current?.ctx.close();
-      engine.current = null;
+      audio.current?.close();
+      audio.current = null;
     },
     [],
   );
   useEffect(() => {
-    const e = engine.current;
-    if (e) {
-      const t = e.ctx.currentTime;
-      const gear = Math.min(5, Math.floor(speed / 32));
-      e.o.frequency.setTargetAtTime(34 + (speed * 3.3) / (1 + gear * 0.45), t, 0.09);
-      e.f.frequency.setTargetAtTime(115 + speed * 2, t, 0.2);
-      e.g.gain.setTargetAtTime(active ? 0.035 : 0, t, 0.06);
-    }
+    if (!sound) return;
+    const timer = setInterval(() => audio.current?.update(live.current, active && !document.hidden, 0.05), 50);
+    return () => clearInterval(timer);
+  }, [sound, active, live]);
+  useEffect(() => {
+    if (health + 1 < prev.current) audio.current?.impact(prev.current - health);
     if (health + 1 < prev.current && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
       layer.current?.animate([{ background: '#ff512633' }, { background: 'transparent' }], 320);
       layer.current?.parentElement
@@ -105,7 +93,7 @@ export function DriveKit({
         ?.animate([{ transform: 'translateY(-4px)' }, { transform: 'translateY(3px)' }, { transform: 'none' }], 180);
     }
     prev.current = health;
-  }, [speed, health, sound, active]);
+  }, [health]);
   return (
     <>
       <div ref={layer} className={'windshield ' + (rain && hood ? 'wet ' : '') + (wipe ? 'wiping' : '')}>
@@ -114,7 +102,7 @@ export function DriveKit({
       <details className="drive-kit">
         <summary>Drive</summary>
         <button aria-pressed={sound} onClick={toggle}>
-          Engine {sound ? 'on' : 'off'}
+          Sound {sound ? 'on' : 'off'}
         </button>
         <button
           aria-pressed={help}

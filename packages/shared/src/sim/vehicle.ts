@@ -148,10 +148,10 @@ export function stepVehicle(s: VehicleState, input: VehicleInput, p: VehiclePara
   // Steering (yaw), limited by available lateral grip.
   const speed = Math.abs(vf);
   const lowSpeed = Math.min(1, speed / 4);
-  let yaw = input.steer * p.steerRate * lowSpeed / (1 + speed / 30);
+  const lock = (p.steerRate * lowSpeed) / (1 + speed / 30);
   const latMax = (p.latLimit * grip) / Math.max(speed, 1);
-  if (!input.handbrake) yaw = clamp(yaw, -latMax, latMax);
-  else yaw *= 1.35;
+  // The wheel covers the whole range the tyres allow, so half lock is half the turn at any speed.
+  let yaw = input.steer * (input.handbrake ? lock * 1.35 : Math.min(lock, latMax));
   if (vf < 0) yaw = -yaw;
   const heading = s.heading + yaw * dt;
 

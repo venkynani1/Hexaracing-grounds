@@ -173,3 +173,9 @@ M1–M8 automated acceptance tests pass locally. Visual rebuild done (docs/VISUA
 - Host chooses the city before START: `GET/POST /api/host/city` (app.ts) saves it in `world_metadata.map_version`, clears start picks, and `index.ts` rebuilds the one world in-process (`BuildOptions.restart`). The STORED city always wins over `MAP` at boot. Host UI: city card in `pages/Host.tsx`.
 - Server: `parseMap` (config.ts) rejects unknown `MAP`; `syncMapToDb` never disables other cities' `start_locations`; `setStartLocation(…, mapStartCodes)` refuses other cities' codes.
 - Tests: `apps/server/test/coimbatore.test.ts`. Load: `npx tsx tools/loadtest/src/eventtest.ts --map coimbatore --no-live-check`.
+
+## Code map (Realism)
+- `packages/shared/src/sim/collide.ts` — `resolveTraffic`: squad car vs traffic as real-size oriented rectangles; the ONLY traffic collision rule (server, `/test-drive`, `/slice` via `Predictor.hitTraffic`).
+- `apps/web/src/game/render/`: `weathering.ts` (wear, dirt, puddles; `setPlainSurfaces` drops the noise reads on low), `bodies.ts` (original traffic bodies), `suspension.ts`, `finish.ts`, `chase.ts` (`ChaseRig`, camera placed relative to the car), `crossings.ts` (junction paint and signal poles, worked out once per map).
+- `apps/web/src/game/audio/DriveAudio.ts` — synthesised sound, no audio files.
+- Tests: `apps/web/test/{realism,crossings,chase}.test.ts`, `packages/shared/test/collide.test.ts`.

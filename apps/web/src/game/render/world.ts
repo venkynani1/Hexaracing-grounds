@@ -3,6 +3,7 @@
  * Visual only: roads are drawn exactly where the simulation's carriageways are; buildings are exactly the
  * server's collision boxes (procedural, shared), only dressed with textured facades.
  */
+import { CROSSING, layoutCrossings, type Approach } from './crossings';
 import {
   Color3,
   DynamicTexture,
@@ -31,6 +32,7 @@ import {
 } from '@redline/shared';
 import { Geo } from './geo';
 import type { WorldMaterials } from './materials';
+import { weather } from './weathering';
 
 export const CELL = 400;
 export const Y = { ground: -0.3, road: 0, mark: 0.012, kerb: 0.17, path: 0.15, median: 0.32 };
@@ -64,6 +66,7 @@ const PASTELS: [number, number, number][] = [
 
 export class WorldBuilder {
   private readonly incident: number[][];
+  private readonly crossings: Map<number, Approach[]>;
   private readonly cellEdges = new Map<string, number[]>();
   private readonly cellNodes = new Map<string, number[]>();
   private readonly stripeMat: PBRMaterial;
@@ -76,6 +79,9 @@ export class WorldBuilder {
   private readonly headTpl: Mesh;
   private readonly poleTpl: Mesh;
   private readonly lampTpl: Mesh[];
+  private readonly twinLampTpl: Mesh[];
+  private readonly gritMat: PBRMaterial;
+  private readonly contactMat: StandardMaterial;
   private pools!: StandardMaterial;
   private bulb!: StandardMaterial;
   lighting(d:number){
@@ -92,6 +98,7 @@ export class WorldBuilder {
     private readonly seed: string,
     private readonly props: PropTemplates,
   ) {
+    this.crossings = layoutCrossings(net);
     this.incident = net.nodes.map(() => []);
     for (const e of net.edges) this.incident[e.a]!.push(e.id), this.incident[e.b]!.push(e.id);
     const cellOf = (x: number, z: number) => `${Math.floor(x / CELL)},${Math.floor(z / CELL)}`;
@@ -105,19 +112,83 @@ export class WorldBuilder {
       const k = cellOf(n.x, n.z);
       (this.cellNodes.get(k) ?? this.cellNodes.set(k, []).get(k)!).push(n.id);
     }
-    // Kerbs painted black & yellow (common on Chennai arterials) — original stripe texture.
-    const st = new DynamicTexture('kerb-stripe', { width: 128, height: 16 }, scene, true);
+    // Kerb blocks painted alternately black and white, as in the OMR reference photos: 0.6 m precast blocks with open
+    // joints and hand-painted, uneven coats. Eight different blocks per 4.8 m; the weathering breaks up the repeat.
+    const st = new DynamicTexture('kerb-stripe', { width: 1024, height: 64 }, scene, true);
     const c = st.getContext() as unknown as CanvasRenderingContext2D;
-    c.fillStyle = '#d9b21c';
-    c.fillRect(0, 0, 64, 16);
-    c.fillStyle = '#1b1b1b';
-    c.fillRect(64, 0, 64, 16);
+    const kr = createRng('kerb', 'paint');
+    for (let i = 0; i < 8; i++) {
+      const v = i % 2 ? 24 + kr.next() * 22 : 176 + kr.next() * 34;
+      c.fillStyle = `rgb(${v},${v * 0.985},${v * 0.94})`;
+      c.fillRect(i * 128, 0, 128, 64);
+      for (let k = 0; k < 26; k++) {
+        const w = 4 + kr.next() * 26;
+        c.fillStyle = i % 2 ? `rgba(120,112,100,${0.08 + kr.next() * 0.3})` : `rgba(74,66,56,${0.05 + kr.next() * 0.28})`;
+        c.fillRect(i * 128 + kr.next() * (128 - w), kr.next() * 60, w, 1 + kr.next() * 5);
+      }
+      c.fillStyle = 'rgba(28,24,20,0.85)';
+      c.fillRect(i * 128, 0, 3, 64);
+    }
     st.update();
     st.wrapU = Texture.WRAP_ADDRESSMODE;
     this.stripeMat = new PBRMaterial('kerb-stripe', scene);
     this.stripeMat.albedoTexture = st;
     this.stripeMat.roughness = 0.75;
     this.stripeMat.metallic = 0;
+    mats.wetSurfaces.push(weather(this.stripeMat, { macro: 0.5, dust: 0.4, chip: 0.22, under: new Color3(0.24, 0.23, 0.21) }));
+
+    // Grit swept to the road edge, and the soft darkening where walls meet the ground (both alpha strips, v = 0 at the wall).
+    const strip = (name: string, draw: (c: CanvasRenderingContext2D) => void) => {
+      const t = new DynamicTexture(name, { width: 256, height: 64 }, scene, true);
+      const g = t.getContext() as unknown as CanvasRenderingContext2D;
+      g.clearRect(0, 0, 256, 64);
+      draw(g);
+      t.update();
+      t.hasAlpha = true;
+      t.wrapU = Texture.WRAP_ADDRESSMODE;
+      t.wrapV = Texture.CLAMP_ADDRESSMODE;
+      return t;
+    };
+    const gr = createRng('grit', 'strip');
+    const grit = strip('edge-grit', (g) => {
+      const fade = g.createLinearGradient(0, 64, 0, 0);
+      fade.addColorStop(0, 'rgba(70,58,44,0.8)');
+      fade.addColorStop(0.12, 'rgba(128,106,78,0.62)');
+      fade.addColorStop(1, 'rgba(140,118,88,0)');
+      g.fillStyle = fade;
+      g.fillRect(0, 0, 256, 64);
+      for (let i = 0; i < 260; i++) {
+        const far = gr.next() ** 2;
+        g.fillStyle = `rgba(${150 + gr.next() * 40},${126 + gr.next() * 30},${92 + gr.next() * 24},${0.3 * (1 - far)})`;
+        g.beginPath();
+        g.ellipse(gr.next() * 256, 64 - far * 62, 2 + gr.next() * 9, 0.6 + gr.next() * 2, 0, 0, Math.PI * 2);
+        g.fill();
+      }
+    });
+    this.gritMat = new PBRMaterial('edge-grit', scene);
+    this.gritMat.albedoTexture = grit;
+    this.gritMat.useAlphaFromAlbedoTexture = true;
+    this.gritMat.transparencyMode = PBRMaterial.PBRMATERIAL_ALPHABLEND;
+    this.gritMat.roughness = 0.95;
+    this.gritMat.metallic = 0;
+    this.gritMat.zOffset = -1;
+    this.gritMat.disableDepthWrite = true;
+    mats.wetSurfaces.push(weather(this.gritMat, {}));
+    this.contactMat = new StandardMaterial('edge-contact', scene);
+    this.contactMat.opacityTexture = strip('edge-contact', (g) => {
+      const fade = g.createLinearGradient(0, 64, 0, 0);
+      fade.addColorStop(0, 'rgba(0,0,0,0.62)');
+      fade.addColorStop(0.3, 'rgba(0,0,0,0.3)');
+      fade.addColorStop(1, 'rgba(0,0,0,0)');
+      g.fillStyle = fade;
+      g.fillRect(0, 0, 256, 64);
+    });
+    this.contactMat.disableLighting = true;
+    this.contactMat.emissiveColor = Color3.Black();
+    this.contactMat.diffuseColor = Color3.Black();
+    this.contactMat.specularColor = Color3.Black();
+    this.contactMat.zOffset = -1;
+    this.contactMat.disableDepthWrite = true;
 
     this.signMat = this.makeSignMat();
     const lc: Record<SignalColor, Color3> = { R: new Color3(1, 0.12, 0.08), A: new Color3(1, 0.62, 0.05), G: new Color3(0.15, 1, 0.45) };
@@ -142,10 +213,31 @@ export class WorldBuilder {
     this.poleTpl = MeshBuilder.CreateCylinder('sig-pole', { height: 5.2, diameterTop: 0.12, diameterBottom: 0.16, tessellation: 8 }, scene);
     this.poleTpl.material = mats.metal;
     this.poleTpl.setEnabled(false);
-    this.lampTpl = this.makeLamp();
+    [this.lampTpl, this.twinLampTpl] = this.makeLamps();
   }
 
-  /** Original modern LED street light: galvanised tapered pole, curved outreach arm, slim LED head. */
+  /**
+   * Original street lights: galvanised tapered pole with a slim head on a curved arm. Verges get one arm; medians get
+   * the taller twin-arm pole seen all along OMR in the reference photos.
+   */
+  private makeLamps(): [Mesh[], Mesh[]] {
+    const single = this.makeLamp();
+    const twin = single.map((m, i) => {
+      const half = m.clone(`${m.name}-a`, null, true, false)!;
+      const other = m.clone(`${m.name}-b`, null, true, false)!;
+      half.makeGeometryUnique();
+      other.makeGeometryUnique();
+      other.bakeTransformIntoVertices(Matrix.RotationY(Math.PI));
+      const both = Mesh.MergeMeshes([half, other], true, true)!;
+      if (i < 2) both.bakeTransformIntoVertices(Matrix.Scaling(1, 1.22, 1));
+      both.name = `${m.name}-twin`;
+      both.material = m.material;
+      both.setEnabled(false);
+      return both;
+    });
+    return [single, twin];
+  }
+
   private makeLamp(): Mesh[] {
     const scene = this.scene;
     const pole = MeshBuilder.CreateCylinder('lamp-pole', { height: 9, diameterTop: 0.11, diameterBottom: 0.24, tessellation: 8 }, scene);
@@ -330,7 +422,10 @@ export class WorldBuilder {
     const kerbFace = new Geo();
     const path = new Geo();
     const median = new Geo();
+    const grit = new Geo();
+    const contact = new Geo();
     const lampM: number[] = [];
+    const twinM: number[] = [];
     const palmM: number[] = [];
     const signM: number[] = [];
     const edges = this.cellEdges.get(key) ?? [];
@@ -376,12 +471,12 @@ export class WorldBuilder {
       const bx = A.x + fx * (L - t1);
       const bz = A.z + fz * (L - t1);
       const seg = L - t0 - t1;
-      const solid = (g: Geo, off: number, w = 0.15) => g.strip(ax, az, bx, bz, off - w / 2, off + w / 2, Y.mark, 4);
+      const solid = (g: Geo, off: number, w = 0.12) => g.strip(ax, az, bx, bz, off - w / 2, off + w / 2, Y.mark, 4);
       const dashed = (g: Geo, off: number, dash = 3, gap = 4.5) => {
         for (let s = 1; s + dash < seg; s += dash + gap) {
           const x0 = ax + fx * s;
           const z0 = az + fz * s;
-          g.strip(x0, z0, x0 + fx * dash, z0 + fz * dash, off - 0.075, off + 0.075, Y.mark, 4);
+          g.strip(x0, z0, x0 + fx * dash, z0 + fz * dash, off - 0.06, off + 0.06, Y.mark, 4);
         }
       };
       const major = e.cls <= 2;
@@ -391,7 +486,7 @@ export class WorldBuilder {
         for (let k = 1; k < e.lanes; k++) dashed(white, -half + k * lw);
         if (major || (e.cls <= 4 && e.lanes === 1)) {
           solid(white, half - 0.2); // left (kerb) edge line
-          solid(yellow, -half + 0.2); // right (median) edge line
+          solid(white, -half + 0.2); // right (median) edge line
         }
       } else {
         if (e.cls <= 1 && e.lanes >= 2) (solid(yellow, 0.12, 0.12), solid(yellow, -0.12, 0.12));
@@ -408,7 +503,8 @@ export class WorldBuilder {
           for (const r of this.clipRanges(ax, az, fx, fz, seg, -hw - 1.1, -hw - 0.05, id)) {
             const [x0, z0, x1, z1] = along(r);
             median.strip(x0, z0, x1, z1, -hw - 1.1, -hw - 0.05, Y.median, 3);
-            kerbFace.wall(...wallPts(x0, z0, x1, z1, -hw - 0.05, true), Y.road, Y.median, 2, 1);
+            kerbFace.wall(...wallPts(x0, z0, x1, z1, -hw - 0.05, true), Y.road, Y.median, 4.8, 1);
+            grit.strip(x0, z0, x1, z1, -hw, -hw + 0.8, Y.road + 0.006, 6, true);
           }
           continue;
         }
@@ -419,8 +515,11 @@ export class WorldBuilder {
         const far = hasPath ? o + side * 3.1 : outer;
         for (const r of this.clipRanges(ax, az, fx, fz, seg, Math.min(inner, far), Math.max(inner, far), id)) {
           const [x0, z0, x1, z1] = along(r);
-          kerbTop.strip(x0, z0, x1, z1, Math.min(inner, outer), Math.max(inner, outer), Y.kerb, 2, true);
-          kerbFace.wall(...wallPts(x0, z0, x1, z1, inner, side < 0), Y.road, Y.kerb, 2, 1);
+          kerbTop.strip(x0, z0, x1, z1, Math.min(inner, outer), Math.max(inner, outer), Y.kerb, 4.8, true);
+          // v = 0 must sit against the kerb, so the strip runs the other way round on the right-hand side
+          if (side < 0) grit.strip(x0, z0, x1, z1, inner, inner + 0.9, Y.road + 0.006, 6, true);
+          else grit.strip(x1, z1, x0, z0, -inner, -inner + 0.9, Y.road + 0.006, 6, true);
+          kerbFace.wall(...wallPts(x0, z0, x1, z1, inner, side < 0), Y.road, Y.kerb, 4.8, 1);
           if (hasPath) {
             path.strip(x0, z0, x1, z1, Math.min(outer, far), Math.max(outer, far), Y.path, 2.4);
             path.wall(...wallPts(x0, z0, x1, z1, far, side > 0), Y.ground, Y.path, 2.4, 2.4);
@@ -440,7 +539,7 @@ export class WorldBuilder {
             // arm points over the carriageway
             const yaw = yawRoad + (off > 0 ? Math.PI / 2 : -Math.PI / 2);
             if (!this.clearOf(px, pz, id, 0)) continue;
-            Matrix.Compose(Vector3.One(), Quaternion.RotationYawPitchRoll(yaw, 0, 0), new Vector3(px, Y.path, pz)).asArray().forEach((v) => lampM.push(v));
+            Matrix.Compose(Vector3.One(), Quaternion.RotationYawPitchRoll(yaw, 0, 0), new Vector3(px, Y.path, pz)).asArray().forEach((v) => (medianSide ? twinM : lampM).push(v));
           }
         if (seg > 120 && rng.next() < 0.6) {
           const s = 20 + rng.next() * (seg - 40);
@@ -478,31 +577,12 @@ export class WorldBuilder {
       for (let i = 0; i < 16; i++) ring.push([n.x + Math.sin((i * Math.PI) / 8) * r, n.z + Math.cos((i * Math.PI) / 8) * r]);
       road.flat(ring, Y.road, 6);
       if (!n.signal) continue;
-      for (const id of this.incident[nid]!) {
-        const e = net.edges[id]!;
-        const de = e.b === nid ? id * 2 : e.oneway ? -1 : id * 2 + 1;
-        if (de < 0) continue;
-        const sStop = deStop(net, de);
-        const h = deHeading(net, de);
-        const hx = Math.sin(h);
-        const hz = Math.cos(h);
-        const from = e.b === nid ? net.nodes[e.a]! : net.nodes[e.b]!;
-        const cx = from.x + hx * sStop;
-        const cz = from.z + hz * sStop;
-        const lanesW = e.oneway ? e.lanes * lw : e.lanes * lw;
-        const o0 = e.oneway ? -lanesW / 2 : 0;
-        const o1 = e.oneway ? lanesW / 2 : lanesW;
-        white.strip(cx - hx * 0.25, cz - hz * 0.25, cx + hx * 0.25, cz + hz * 0.25, o0, o1, Y.mark, 4);
-        // zebra across the full carriageway, just past the stop line
-        if (e.length - sStop > 4.5) {
-          for (let o = -e.halfWidth + 0.4; o < e.halfWidth - 0.4; o += 1.0) {
-            const zx = cx + hx * 1.2;
-            const zz = cz + hz * 1.2;
-            white.strip(zx, zz, zx + hx * 3, zz + hz * 3, o, o + 0.5, Y.mark, 4);
-          }
-        }
-        const p = lanePoint(net, de, e.oneway ? e.lanes - 0.2 : e.lanes + 0.35, sStop);
-        heads.push({ node: nid, heading: h, x: p.x, z: p.z });
+      for (const a of this.crossings.get(nid) ?? []) {
+        if (a.line) white.strip(a.x - a.hx * 0.25, a.z - a.hz * 0.25, a.x + a.hx * 0.25, a.z + a.hz * 0.25, a.o0, a.o1, Y.mark, 4);
+        const zx = a.x + a.hx * CROSSING.gap;
+        const zz = a.z + a.hz * CROSSING.gap;
+        for (const o of a.stripes) white.strip(zx, zz, zx + a.hx * CROSSING.depth, zz + a.hz * CROSSING.depth, o, o + CROSSING.stripe, Y.mark, 4);
+        if (a.pole) heads.push({ node: nid, heading: a.heading, x: a.pole.x, z: a.pole.z });
       }
     }
 
@@ -557,6 +637,16 @@ export class WorldBuilder {
     if (pl) pl.useVertexColors = true;
     add(roof, 'roof', mats.roof);
 
+    for (const b of list) {
+      if (b.tone < 0) continue;
+      const cs = Math.cos(b.rot ?? 0);
+      const sn = Math.sin(b.rot ?? 0);
+      const corner = (lx: number, lz: number): [number, number] => [b.x + lx * cs + lz * sn, b.z - lx * sn + lz * cs];
+      contact.skirt([corner(-b.w / 2, -b.d / 2), corner(-b.w / 2, b.d / 2), corner(b.w / 2, b.d / 2), corner(b.w / 2, -b.d / 2)], Math.min(3.5, 1 + b.h * 0.08), Y.ground + 0.02);
+    }
+    // Only drawn near the camera, like the street furniture: they are invisible at a distance.
+    for (const m of [grit.toMesh(`edge-grit-${key}`, scene, this.gritMat), contact.toMesh(`edge-contact-${key}`, scene, this.contactMat)]) if (m) detail.push(m);
+
     // --- instanced detail ---
     const inst = (tpl: Mesh, m: number[], name: string) => {
       if (!m.length) return;
@@ -572,6 +662,7 @@ export class WorldBuilder {
       (name.startsWith('sig-') ? meshes : detail).push(c);
     };
     for (const t of this.lampTpl) inst(t, lampM, t.name);
+    for (const t of this.twinLampTpl) inst(t, twinM, t.name);
     for (const t of this.palmTpl) inst(t, palmM, t.name);
     for (const t of this.signTpl) inst(t, signM, t.name);
     inst(this.tankTpl, tankM, 'tank');

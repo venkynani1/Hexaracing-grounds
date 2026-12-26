@@ -95,6 +95,28 @@ export class Geo {
     return p;
   }
 
+  /** Flat skirt around a footprint (corners in order), `width` metres wide. v = 0 at the footprint, 1 at the outer rim. */
+  skirt(p: [number, number][], width: number, y: number) {
+    const cx = p.reduce((s, q) => s + q[0], 0) / p.length;
+    const cz = p.reduce((s, q) => s + q[1], 0) / p.length;
+    const out = p.map(([x, z]): [number, number] => {
+      const L = Math.hypot(x - cx, z - cz) || 1;
+      const k = 1 + (width * Math.SQRT2) / L;
+      return [cx + (x - cx) * k, cz + (z - cz) * k];
+    });
+    for (let i = 0; i < p.length; i++) {
+      const j = (i + 1) % p.length;
+      const L = Math.hypot(p[j]![0] - p[i]![0], p[j]![1] - p[i]![1]) / 6;
+      const base = this.pos.length / 3;
+      this.v(p[i]![0], y, p[i]![1], 0, 1, 0, 0, 0.02);
+      this.v(p[j]![0], y, p[j]![1], 0, 1, 0, L, 0.02);
+      this.v(out[j]![0], y, out[j]![1], 0, 1, 0, L, 0.98);
+      this.v(out[i]![0], y, out[i]![1], 0, 1, 0, 0, 0.98);
+      this.pushTri(base, base + 1, base + 2, y);
+      this.pushTri(base, base + 2, base + 3, y);
+    }
+  }
+
   toMesh(name: string, scene: Scene, mat: Material): Mesh | null {
     if (this.empty) return null;
     const m = new Mesh(name, scene);

@@ -1,4 +1,5 @@
 import {DriveKit,assist} from './DriveKit';
+import { silentDrive } from './audio/DriveAudio';
 import {routePlanner} from '../crew/route';
 import { useEffect, useRef, useState } from 'react';
 import {
@@ -27,7 +28,7 @@ import {
 import { InputState } from './input';
 import { api } from '../lib/api';
 import { drawMap, type MapDot } from './minimap';
-import { GameScene, type CameraMode, type Quality } from './scene';
+import { CAMERA_MODES, GameScene, type CameraMode, type Quality } from './scene';
 import { autoQuality } from './render/autoQuality';
 import { Announce, Arrow, MiniMap, Pedals, RaceClock, Speedo, Toast, Toasts } from './hud/Hud';
 import './hud/hud.css';
@@ -88,6 +89,7 @@ const STEP_MS = 50;
 
 export default function RacerView(props: RacerViewProps) {
   const aid=useRef(false);
+  const sound = useRef(silentDrive());
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const inputRef = useRef(new InputState());
   const gameRef = useRef<GameScene | null>(null);
@@ -201,6 +203,7 @@ export default function RacerView(props: RacerViewProps) {
         const st = pose.state;
         const fwd = forwardSpeed(st);
         const lat = st.vx * Math.cos(st.heading) - st.vz * Math.sin(st.heading);
+        sound.current = { speed: Math.abs(fwd), throttle: live ? lastInput.throttle : 0, slip: Math.abs(lat) + (lastInput.handbrake && fwd > 5 ? 3 : 0), nitro: lastInput.nitro && st.nitro > 0, rain: predictor.rain };
         game.updateMe({
           x: pose.x,
           z: pose.z,
@@ -328,7 +331,7 @@ export default function RacerView(props: RacerViewProps) {
   const phase = PHASES.find((p) => p.id === clock?.phase);
   const jammed = jamUntilRef.current > performance.now();
   const safe = props.squad?.safeHold;
-  const cams: CameraMode[] = ['chase', 'hood', 'top','rear'];
+  const cams = CAMERA_MODES;
   const qualities: Quality[] = ['low', 'medium', 'high', 'ultra'];
   const debug = typeof location !== 'undefined' && new URLSearchParams(location.search).has('debug');
   const ann = props.world?.announcement;
@@ -367,7 +370,7 @@ export default function RacerView(props: RacerViewProps) {
           {hud?.fps ?? 0} fps
         </span>
       </div>
-      <DriveKit speed={hud?.speed??0} health={hud?.health??100} hood={cam==='hood'} rain={!!props.world?.rain} aid={aid} active={clock?.status==='LIVE'}/>
+      <DriveKit sound={sound} health={hud?.health??100} hood={cam==='hood'} rain={!!props.world?.rain} aid={aid} active={clock?.status==='LIVE'}/>
       <MiniMap canvasRef={mapRef} />
       {ann && <Announce id={`${ann.atMs}`} text={ann.text} expired={elapsed - ann.atMs > 12_000 || elapsed < ann.atMs - 1000} />}
       <Toasts>

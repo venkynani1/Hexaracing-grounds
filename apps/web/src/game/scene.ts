@@ -8,6 +8,8 @@ import { ChennaiLandmarks } from './render/Chennai';
  * (wet in rain), painted kerbs, paver footpaths, medians, lane markings, zebra crossings, textured buildings,
  * LED street lights, palms, rain/tyre-smoke/nitro particles. Quality presets trade effects for frame rate.
  */
+import { setPlainSurfaces } from './render/weathering';
+import { ChaseRig } from './render/chase';
 import { RouteSigns } from './render/signs';
 import { roadsideVegForCell } from './render/roadsideVeg';
 import { Vegetation } from './slice/vegetation';
@@ -35,7 +37,7 @@ import {
   type AbstractMesh,
 } from '@babylonjs/core';
 import {
-  feature,edgesNear,surface,ProceduralBuildings,
+  TRAFFIC_TYPES,TRAFFIC_TYPE_BY_CODE,feature,edgesNear,surface,ProceduralBuildings,
   generateBuildings,
   hash32,
   signalGroup,
@@ -49,6 +51,7 @@ import {
   type WorldMap,
 } from '@redline/shared';
 import { loadContainer } from './render/assets';
+import { CameraFinish } from './render/finish';
 import { Fx } from './render/fx';
 import { createSky, createWorldMaterials, type WorldMaterials } from './render/materials';
 import { TrafficRenderer } from './render/traffic';
@@ -57,7 +60,11 @@ import { CELL, WorldBuilder, Y, type CellContent } from './render/world';
 
 export type { CarPose } from './render/vehicles';
 export type Quality = 'low' | 'medium' | 'high' | 'ultra';
-export type CameraMode = 'rear' | 'chase' | 'hood' | 'top';
+export type CameraMode = 'chase' | 'far' | 'hood' | 'bumper' | 'top' | 'rear';
+export const CAMERA_MODES: CameraMode[] = ['chase', 'far', 'hood', 'bumper', 'top', 'rear'];
+/** Views that follow behind the car, and views fixed to its body. */
+const BEHIND = new Set<CameraMode>(['chase', 'far']);
+const ON_CAR = new Set<CameraMode>(['hood', 'bumper']);
 /** Measurement-only switches (perf audit ablations). Never used in the live event. */
 export interface Ablation {
   noShadows?: boolean;
@@ -92,7 +99,7 @@ export function teamColor(id: string): Color3 {
 }
 
 const SUN_DIR = new Vector3(-0.42, -0.78, 0.46).normalize();
-const SKY_CLEAR = { fog: new Color3(0.74, 0.79, 0.84), sun: 6.6, env: 0.53 };
+const SKY_CLEAR = { fog: new Color3(0.72, 0.76, 0.8), sun: 5.6, env: 0.8 };
 const SKY_RAIN = { fog: new Color3(0.47, 0.51, 0.56), sun: 1.2, env: 0.5 };
 
 export class GameScene {
@@ -105,6 +112,7 @@ export class GameScene {
   private readonly fx: Fx;
   private shadows: ShadowGenerator | null = null;
   private pipeline: DefaultRenderingPipeline | null = null;
+  private finish: CameraFinish | null = null;
   private landmarks?:ChennaiLandmarks;
   private hero: HeroCar | null = null;
   private heroTpl: CarTemplate | null = null;
@@ -114,7 +122,7 @@ export class GameScene {
   private wantTeam: string | null = null;
   private camMode: CameraMode = 'chase';
   private camPos = new Vector3(0, 30, -30);
-  private camYaw = 0;
+  private readonly chase = new ChaseRig();
   private quality: Quality;
   private scale: number;
   private fpsWindow: number[] = [];
@@ -160,8 +168,8 @@ export class GameScene {
     const ip = scene.imageProcessingConfiguration;
     ip.toneMappingEnabled = true;
     ip.toneMappingType = ImageProcessingConfiguration.TONEMAPPING_ACES;
-    ip.exposure = 0.95;
-    ip.contrast = 1.13;
+    ip.exposure = 1.12;
+    ip.contrast = 1.05;
 
     const hemi = new HemisphericLight('hemi', new Vector3(0, 1, 0), scene);
     hemi.intensity = 0.46;
@@ -227,7 +235,7 @@ export class GameScene {
     this.builder = new WorldBuilder(scene, net, this.mats, ablate.noBuildings ? null : procedural, ablate.noBuildings ? [] : fixed, seed, { barrier: null });
     this.fx = new Fx(scene, PRESETS[quality].particles);
     this.fleet = new CarFleet(scene, null, null);
-    this.traffic = new TrafficRenderer(scene, null);
+    this.traffic = new TrafficRenderer(scene);
     this.buildStations(map);
     this.buildGate(map);
     this.routeSigns = map.signs?.length && !ablate.noDetail ? new RouteSigns(scene, map.signs) : null;
@@ -242,24 +250,19 @@ export class GameScene {
     const scene = this.scene;
     // Low preset: your own car uses the 20k-triangle LOD instead of the ~105k hero (and skips its 3 MB download).
     const lowEnd = this.quality === 'low';
-    const [hero, lod1, lod2, lod3, barrier] = await Promise.all([
+    const [hero, lod1, lod2, barrier] = await Promise.all([
       lowEnd ? Promise.resolve(null) : loadContainer(scene, 'cars/car_hero.glb'),
       loadContainer(scene, 'cars/car_lod1.glb'),
       loadContainer(scene, 'cars/car_lod2.glb'),
-      loadContainer(scene, 'cars/car_lod3.glb'),
       loadContainer(scene, 'props/barrier.glb'),
     ]);
     if (scene.isDisposed) return;
     const t1 = lod1 ? buildCarTemplate(lod1, scene, 'lod1') : null;
     const t2 = lod2 ? buildCarTemplate(lod2, scene, 'lod2') : null;
-    const t3 = lod3 ? buildCarTemplate(lod3, scene, 'lod3') : null;
     // The hero must not share instance sources with the fleet; a separate LOD1 copy is loaded for low.
     this.heroTpl = hero ? buildCarTemplate(hero, scene, 'hero') : lowEnd ? await loadContainer(scene, 'cars/car_lod1.glb').then((c) => (c ? buildCarTemplate(c, scene, 'hero-low') : null)) : t1;
     this.fleet.dispose();
     this.fleet = new CarFleet(scene, t1, t2);
-    // Remove all temporary car instances before the loaded models take their places.
-    this.traffic.dispose();
-    this.traffic = new TrafficRenderer(scene, t3 ?? t2);
     this.shadowListAt = 0;
     if (barrier) {
       barrier.addAllToScene();
@@ -306,6 +309,7 @@ export class GameScene {
   /* ---------------- quality ---------------- */
 
   private applyQuality() {
+    setPlainSurfaces(this.scene, this.quality === 'low');
     const P = { ...PRESETS[this.quality] };
     if (this.ablate.noShadows) P.shadow = 0;
     if (this.ablate.noPost) (P.post = false), (P.bloom = false);
@@ -330,8 +334,8 @@ export class GameScene {
       pp.imageProcessingEnabled = true;
       pp.imageProcessing.toneMappingEnabled = true;
       pp.imageProcessing.toneMappingType = ImageProcessingConfiguration.TONEMAPPING_ACES;
-      pp.imageProcessing.exposure = 0.95;
-      pp.imageProcessing.contrast = 1.3;
+      pp.imageProcessing.exposure = 1.12;
+      pp.imageProcessing.contrast = 1.12;
       pp.imageProcessing.vignetteEnabled = true;
       pp.imageProcessing.vignetteWeight = 1.2;
       pp.imageProcessing.vignetteColor = new Color4(0, 0, 0, 0);
@@ -347,6 +351,9 @@ export class GameScene {
       this.pipeline.bloomKernel = 48;
       this.pipeline.bloomScale = 0.5;
     }
+    // Last in the chain, so it is rebuilt whenever the passes before it change. High and ultra only (one full-screen pass).
+    this.finish?.dispose(this.camera);
+    this.finish = this.pipeline && P.bloom ? new CameraFinish(this.camera, this.engine) : null;
     this.fx.rain.emitRate = Math.round(2600 * P.particles);
     this.shadowListAt = 0;
   }
@@ -411,10 +418,11 @@ export class GameScene {
     for (const [k, c] of this.cells) {
       if (cellDist(k, cx, cz) > 2) continue;
       for (const m of c.meshes) if (/^(b-|lamp|sig-|palm|tank)/.test(m.name)) list.push(m);
-      for (const m of c.detail) if (m.isEnabled()) list.push(m);
+      for (const m of c.detail) if (m.isEnabled() && !m.name.startsWith('edge-')) list.push(m);
     }
     for (const m of this.fleet.shadowCasters()) list.push(m);
-    for (const m of this.traffic.templateMeshes) list.push(...(m.instances as AbstractMesh[]));
+    const c = this.camera.position;
+    list.push(...this.traffic.shadowCasters(c.x, c.z, 75));
   }
 
   /* ---------------- stations & gate (original geometry, PBR) ---------------- */
@@ -664,7 +672,23 @@ export class GameScene {
     // Draw-distance cull (visual only): far traffic is fogged out anyway.
     const c = this.camera.position;
     const r2 = (PRESETS[this.quality].draw * 0.45) ** 2;
-    this.traffic.update(items.filter((t) => (t.x - c.x) ** 2 + (t.z - c.z) ** 2 < r2));
+    this.traffic.update(items.filter((t) => (t.x - c.x) ** 2 + (t.z - c.z) ** 2 < r2 && !this.blocksCamera(t)));
+  }
+
+  /** A vehicle queueing behind you would fill the chase view: leave out whatever stands between the camera and your car. */
+  private blocksCamera(t: { type: number; x: number; z: number; heading: number }) {
+    const c = this.camera.position;
+    if (!BEHIND.has(this.camMode) || !this.hero || c.y > 5) return false;
+    const size = TRAFFIC_TYPES[TRAFFIC_TYPE_BY_CODE[t.type] ?? 'car'];
+    const me = this.hero.root.position;
+    const sin = Math.sin(t.heading);
+    const cos = Math.cos(t.heading);
+    for (const f of [0, 0.2, 0.4, 0.6]) {
+      const dx = c.x + (me.x - c.x) * f - t.x;
+      const dz = c.z + (me.z - c.z) * f - t.z;
+      if (Math.abs(dx * sin + dz * cos) < size.length / 2 + 0.5 && Math.abs(dx * cos - dz * sin) < size.width / 2 + 0.3) return true;
+    }
+    return false;
   }
 
   updateSignals(simMs: number) {
@@ -702,9 +726,12 @@ export class GameScene {
     this.sun.diffuse.set(1,.91-.22*d,.78-.21*d);
     this.scene.fogColor=Color3.Lerp(s.fog,new Color3(.075,.112,.185),d);
     this.scene.environmentIntensity=s.env*(1-.35*d);
-    if(this.sky.emissiveTexture)this.sky.emissiveTexture.level=(this.rain?.64:1)*(1-.70*d);
-    this.sky.emissiveColor.set(.035,.068,.115);
+    // Monsoon: an even grey overcast, with only a trace of the photographed clouds.
+    if(this.sky.emissiveTexture)this.sky.emissiveTexture.level=(this.rain?.2:1)*(1-.86*d);
+    if(this.rain)this.sky.emissiveColor.set(.36,.39,.43).scaleInPlace(1-.85*d);
+    else this.sky.emissiveColor.set(.03,.036,.058).scaleInPlace(d);
     this.builder.lighting(d);
+    this.traffic.lighting(Math.max(d,this.rain?.35:0));
     for(const mat of Object.values(this.mats.facades))mat.emissiveColor.set(d*d*.98,d*d*.84,d*d*.7);
     
     this.beam.intensity=(d*1450+(this.rain?350:0));
@@ -771,42 +798,45 @@ export class GameScene {
     this.roadDetails(p.x,p.z);
     this.beam.position.set(p.x+Math.sin(p.heading)*2.4,1.02,p.z+Math.cos(p.heading)*2.4);
     this.beam.direction.set(Math.sin(p.heading),-.095,Math.cos(p.heading));
-    this.camera.minZ = this.camMode === 'hood' ? 0.3 : 0.5;
+    this.camera.minZ = ON_CAR.has(this.camMode) ? 0.3 : 0.5;
     this.streamCells(p.x, p.z);
     this.moveSun(p.x, p.z);
     this.refreshShadowCasters(performance.now());
     this.fx.setRain(this.rain && !this.ablate.noFx, new Vector3(p.x, 0, p.z));
     // Smoothed yaw so the camera swings, not snaps, through corners.
-    let dy = p.heading + (this.camMode === 'chase' ? previewYaw : 0) - this.camYaw;
-    dy = Math.atan2(Math.sin(dy), Math.cos(dy));
-    this.camYaw += dy * (1 - Math.exp(-dt * 5));
-    const fx = Math.sin(this.camYaw);
-    const fz = Math.cos(this.camYaw);
+    const tall = this.engine.getAspectRatio(this.camera) < 1;
+    const far = this.camMode === 'far';
+    const back = this.chase.update(p.heading, speed, dt, (tall ? 5.65 : 6.85) + (far ? 4.2 : 0), BEHIND.has(this.camMode) ? previewYaw : 0);
+    const fx = Math.sin(this.chase.yaw);
+    const fz = Math.cos(this.chase.yaw);
     let look: Vector3;
     if (this.camMode === 'rear'){
       this.camPos.set(p.x-2.5*fx,1.55,p.z-2.5*fz);
       look=new Vector3(p.x-fx*28,1,p.z-fz*28);
-    } else if (this.camMode === 'hood') {
+    } else if (ON_CAR.has(this.camMode)) {
+      const bumper = this.camMode === 'bumper';
       const hx = Math.sin(p.heading);
       const hz = Math.cos(p.heading);
-      this.camPos.set(p.x + hx * 0.84, 1.55, p.z + hz * 0.84);
-      look = new Vector3(p.x + hx * 30, -1.6, p.z + hz * 30);
+      this.camPos.set(p.x + hx * (bumper ? 2.35 : 0.84), bumper ? 0.62 : 1.55, p.z + hz * (bumper ? 2.35 : 0.84));
+      // Bonnet view rides on the body: it dives under braking and leans in corners with the car.
+      look = new Vector3(p.x + hx * 30, (bumper ? 0.35 : -1.6) - 30 * (this.hero?.lean.pitch ?? 0) * 0.6, p.z + hz * 30);
     } else if (this.camMode === 'top') {
       const target = new Vector3(p.x - fx * 2, 70, p.z - fz * 2);
       look = new Vector3(p.x + fx * 8, 0, p.z + fz * 8);
       this.camPos = Vector3.Lerp(this.camPos, target, 1 - Math.exp(-dt * 6));
     } else {
-      const tall = this.engine.getAspectRatio(this.camera) < 1;
-      const back = (tall ? 5.65 : 6.85) + Math.min(2.6, speed * 0.05);
-      const target = new Vector3(p.x - fx * back, (tall ? 2.9 : 2.25) + Math.min(0.7, speed * 0.012), p.z - fz * back);
+      this.camPos.set(p.x - fx * back, (tall ? 2.9 : 2.25) + (far ? 1.1 : 0) + Math.min(0.7, speed * 0.012), p.z - fz * back);
       // Portrait: aim lower so the road (not the sky) fills the tall screen.
-      look = tall ? new Vector3(p.x + fx * 9, -1.2, p.z + fz * 9) : new Vector3(p.x + fx * 7, 0.95, p.z + fz * 7);
-      this.camPos = Vector3.Lerp(this.camPos, target, 1 - Math.exp(-dt * 9));
+      const ahead = tall ? 9 : 7;
+      const into = this.chase.yaw + this.chase.lead.value;
+      look = new Vector3(p.x + Math.sin(into) * ahead, tall ? -1.2 : 0.95, p.z + Math.cos(into) * ahead);
       // tiny high-speed shake (visual only)
       if (speed > 30) this.camPos.y += Math.sin(performance.now() * 0.05) * 0.008 * (speed - 30) * 0.1;
     }
     this.camera.position.copyFrom(this.camPos);
+    this.finish?.set(this.camMode==='top'?0:speed,!!p.nitro);
     const bump=surface(this.net,p.x,p.z,this.rain).bump??0;
+    this.hero?.hitBump(bump,speed);
     this.camera.position.y+=bump*Math.min(.17,speed*.008);
     this.camera.setTarget(look);
     this.veg?.update(this.camera);
@@ -814,7 +844,7 @@ export class GameScene {
     const portrait = this.engine.getAspectRatio(this.camera) < 1;
     this.camera.fovMode = portrait ? UniversalCamera.FOVMODE_HORIZONTAL_FIXED : UniversalCamera.FOVMODE_VERTICAL_FIXED;
     const base = portrait ? 1.12 : 0.9;
-    const fovTarget = this.camMode === 'chase' ? base + Math.min(0.22, speed * 0.004) + (p.nitro ? 0.1 : 0) : portrait ? 1.35 : 1.0;
+    const fovTarget = BEHIND.has(this.camMode) ? base + Math.min(0.22, speed * 0.004) + (p.nitro ? 0.1 : 0) : portrait ? 1.35 : 1.0;
     this.camera.fov += (fovTarget - this.camera.fov) * (1 - Math.exp(-dt * 4));
   }
 

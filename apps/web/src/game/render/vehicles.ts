@@ -26,6 +26,8 @@ import {
   type Scene,
 } from '@babylonjs/core';
 
+import { Spring } from './suspension';
+
 export type WheelKey = 'FL' | 'FR' | 'RL' | 'RR';
 const WHEELS: [WheelKey, RegExp][] = [
   ['FL', /WheelFrontL/],
@@ -221,8 +223,14 @@ export class HeroCar {
   private lastX = 0;
   private lastZ = 0;
   private lastSpeed = 0;
-  private roll = 0;
-  private pitch = 0;
+  // About 1.4 Hz with a third of critical damping: a firm road car that still settles after a stop or a bump.
+  private readonly roll = new Spring(9, 0.42);
+  private readonly pitch = new Spring(8.5, 0.38);
+  private readonly heave = new Spring(11, 0.3);
+  private accel = 0;
+  private yawRate = 0;
+  private lastHeading = NaN;
+  private bumped = 0;
   private spin = 0;
   private ghost = false;
   readonly exhaust: TransformNode;
@@ -374,19 +382,37 @@ export class HeroCar {
       this.wheelSpin[k]!.rotation.x = this.spin;
       if (k[0] === 'F') this.wheelSteer[k]!.rotation.y = steerAngle;
     }
-    // Weight transfer: pitch with longitudinal acceleration, roll with lateral load (steer × speed²).
+    // Weight transfer on springs: nose dives under braking, squats under power, body leans out of the corner.
     if (dt > 0) {
-      const accel = (v - this.lastSpeed) / dt;
+      if (Number.isNaN(this.lastHeading)) (this.lastHeading = p.heading), (this.lastSpeed = v);
+      let dh = p.heading - this.lastHeading;
+      dh = Math.atan2(Math.sin(dh), Math.cos(dh));
+      this.lastHeading = p.heading;
+      const smooth = 1 - Math.exp(-dt * 14); // the 20 Hz physics steps must not reach the springs as jerks
+      this.accel += ((v - this.lastSpeed) / dt - this.accel) * smooth;
+      this.yawRate += (dh / dt - this.yawRate) * smooth;
       this.lastSpeed = v;
-      const tp = Math.max(-0.035, Math.min(0.035, -accel * 0.006));
-      const tr = Math.max(-0.05, Math.min(0.05, (p.steer ?? 0) * v * v * 0.00012));
-      const k = 1 - Math.exp(-dt * 6);
-      this.pitch += (tp - this.pitch) * k;
-      this.roll += (tr - this.roll) * k;
-      this.body.rotation.x = this.pitch;
-      this.body.rotation.z = this.roll;
+      const lim = (x: number, m: number) => Math.max(-m, Math.min(m, x));
+      this.body.rotation.x = this.pitch.step(lim(-this.accel * 0.0036, 0.045), dt);
+      this.body.rotation.z = this.roll.step(lim(this.yawRate * v * 0.0055, 0.06), dt);
+      // Constant fine movement from the road surface, growing with speed.
+      const texture = Math.min(1, Math.abs(v) / 30) * 0.004 * (Math.sin(this.spin * 0.83) + Math.sin(this.spin * 0.31 + 1.3));
+      this.body.position.y = lim(this.heave.step(texture, dt), 0.07);
     }
     for (const m of this.brakeMats) m.emissiveIntensity = p.braking ? 10 : 1.8;
+  }
+
+  get lean() {
+    return { pitch: this.body.rotation.x, roll: this.body.rotation.z };
+  }
+
+  /** Speed breaker or pothole under the car: one upward kick per bump, harder the faster you hit it. */
+  hitBump(strength: number, speed: number) {
+    if (strength > 0 && this.bumped === 0) {
+      this.heave.kick(Math.min(0.9, speed * 0.045) * strength);
+      this.pitch.kick(-Math.min(0.35, speed * 0.018) * strength);
+    }
+    this.bumped = strength;
   }
 
   dispose() {

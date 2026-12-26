@@ -2,6 +2,24 @@
 
 Update this at the end of every session: what runs, what's tested, what's next, open risks.
 
+## 2026-12-26 — Realism, stage 1
+
+- Look: weathered road, kerb and wall surfaces, puddles, monsoon and night skies (the sky photo was upside down), softer
+  contact darkness, original everyday traffic bodies at real size, sprung bodies, synthesised engine/tyre/wind/rain
+  sound, light camera blur and grain (high/ultra only). References: `docs/reference/omr/`.
+- Fixed, each with a test: a bus or lorry could be entered at both ends (circle capped at 2.5 m), and practice used
+  another rule: server, `/test-drive` and `/slice` now share `resolveTraffic` (real outlines). Half steering turned as
+  hard as full steering at speed. The chase camera trailed 11.1 m instead of 8.2 m at 100 km/h. Practice dropped the
+  steering and brake visuals on frames without a physics step. Crossings overlapped at big junctions.
+- Signalised junctions stop traffic 2.8 m further back so a crossing fits. The map file is unchanged.
+- New views: far chase and bumper.
+- Verified: 173/173 unit and integration tests, 4/4 timing benchmarks, typecheck, build, 11/11 Playwright tests.
+- Software-rendered benchmark, median FPS before → after: low 31.3 → 29. Medium was 14.7 → 12.3 before the last
+  change. NOT run on a real phone.
+- Not changed: car against car still uses circles (the anti-ramming rules are tuned on them). Braking is still too
+  strong for real life (100–0 km/h in 25.9 m dry, 29.4 m wet); recalibrating it is part of the physics stage.
+- Next: traffic models with turning wheels and working lights, then gearbox and tyre physics, roads and shopfronts.
+
 ## 2026-12-01 — Host chooses the city (Chennai / Coimbatore) before START; merged
 
 - `/host` has a "City for this event" card. `POST /api/host/city` (host key, REGISTRATION_OPEN only) saves the city

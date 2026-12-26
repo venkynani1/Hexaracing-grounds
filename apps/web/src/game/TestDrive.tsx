@@ -1,4 +1,5 @@
 import {DriveKit,assist} from './DriveKit';
+import { silentDrive } from './audio/DriveAudio';
 /**
  * OFFLINE TEST DRIVE — the visual-quality checkpoint. Runs entirely in the browser on the real Chennai road
  * graph (OSM), with the SAME shared vehicle physics and the SAME shared traffic AI the server uses, and the same
@@ -23,7 +24,7 @@ import {
 } from '@redline/shared';
 import { InputState } from './input';
 import { drawMap } from './minimap';
-import { GameScene, type Ablation, type CameraMode, type Quality } from './scene';
+import { CAMERA_MODES, GameScene, type Ablation, type CameraMode, type Quality } from './scene';
 import { PerfProbe } from './perf/probe';
 import { autoQuality, detectGpu } from './render/autoQuality';
 import { MiniMap, Pedals, RaceClock, Speedo, Toast, Toasts, Announce } from './hud/Hud';
@@ -33,6 +34,7 @@ const STEP = 0.05;
 
 export default function TestDrive({ map }: { map: WorldMap }) {
   const aid=useRef(false);
+  const sound = useRef(silentDrive());
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const mapRef = useRef<HTMLCanvasElement>(null);
   const input = useRef(new InputState()).current;
@@ -136,6 +138,8 @@ export default function TestDrive({ map }: { map: WorldMap }) {
     const samples: number[] = [];
     let benchStart = 0;
     let benchDone = false;
+    // Kept between frames: a frame drawn without a physics step still shows the current steering and brakes.
+    let inp = { ...NEUTRAL_INPUT };
     game.engine.runRenderLoop(() => {
       const now = performance.now();
       if (bench > 0 && !benchDone && loadedRef.current) {
@@ -152,7 +156,6 @@ export default function TestDrive({ map }: { map: WorldMap }) {
       last = now;
       acc += frameDt;
       if (acc > STEP * 5) acc = STEP * 5;
-      let inp = { ...NEUTRAL_INPUT };
       predictor.rain = rainRef.current;
       while (acc >= STEP) {
         acc -= STEP;
@@ -162,24 +165,13 @@ export default function TestDrive({ map }: { map: WorldMap }) {
         predictor.step(inp);
         const s = predictor.state!;
         traffic.step(STEP, simMs, [{ x: s.x, z: s.z }]);
-        // Simple soft collision with traffic (the live game resolves this on the server).
-        for (const t of traffic.poses()) {
-          const dx = s.x - t.x;
-          const dz = s.z - t.z;
-          const d = Math.hypot(dx, dz);
-          const r = 1.2 + TRAFFIC_TYPES[t.type].width * 0.5 + (t.type === 'bus' || t.type === 'truck' ? 1.5 : 0.4);
-          if (d > 0.01 && d < r) {
-            s.x += (dx / d) * (r - d);
-            s.z += (dz / d) * (r - d);
-            s.vx *= 0.6;
-            s.vz *= 0.6;
-          }
-        }
+        predictor.hitTraffic(traffic.poses());
       }
       const pose = predictor.renderPose(acc / STEP, frameDt)!;
       const s = predictor.state!;
       const fwd = forwardSpeed(s);
       const lat = s.vx * Math.cos(s.heading) - s.vz * Math.sin(s.heading);
+      sound.current = { speed: Math.abs(fwd), throttle: inp.throttle, slip: Math.abs(lat) + (inp.handbrake && fwd > 5 ? 3 : 0), nitro: inp.nitro && s.nitro > 0, rain: rainRef.current };
       game.setRain(rainRef.current);game.setDusk(dark.current?1:0);
       game.updateMe({ x: pose.x, z: pose.z, heading: pose.heading, braking: inp.brake > 0.1, steer: inp.steer, speed: fwd, nitro: inp.nitro && s.nitro > 0, slip: Math.abs(lat) + (inp.handbrake && fwd > 5 ? 3 : 0) });
       if (Math.abs(fwd) > 0.3) previewYaw = 0;
@@ -226,7 +218,7 @@ export default function TestDrive({ map }: { map: WorldMap }) {
   useEffect(() => gameRef.current?.setCameraMode(cam), [cam]);
 
   const qs: Quality[] = ['low', 'medium', 'high', 'ultra'];
-  const cams: CameraMode[] = ['chase', 'hood', 'top','rear'];
+  const cams = CAMERA_MODES;
   const mm = Math.floor(hud.t / 60);
   const ss = Math.floor(hud.t % 60);
   return (
@@ -240,7 +232,7 @@ export default function TestDrive({ map }: { map: WorldMap }) {
         <button className="rh-chip" onClick={() => setRain(!rain)} data-testid="btn-rain">{rain ? 'rain' : 'dry'}</button>
         <span className="rh-chip mono" data-testid="fps" data-fps={hud.fps}>{hud.fps} fps</span>
       </div>
-      <DriveKit speed={hud.speed} health={hud.health} hood={cam==='hood'} rain={rain} night={night} aid={aid} toggleNight={()=>setNight(!night)}/>
+      <DriveKit sound={sound} health={hud.health} hood={cam==='hood'} rain={rain} night={night} aid={aid} toggleNight={()=>setNight(!night)}/>
       <MiniMap canvasRef={mapRef} />
       <div className="rh-tag">{LANDMARKS.find(x=>x.id===place)?.name??"Chennai"} · Test drive{auto ? ' · autopilot' : ''}</div>
       <Toasts>

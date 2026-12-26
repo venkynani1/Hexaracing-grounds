@@ -3,20 +3,23 @@ import {
   DynamicTexture,
   Mesh,
   MeshBuilder,
-  StandardMaterial,
+  PBRMaterial,
   TransformNode,
   type Scene,
 } from '@babylonjs/core';
 import { LANDMARKS } from '@redline/shared';
+import { weather } from './weathering';
 
 // Hand-built silhouettes and original architectural details, scaled to the game road graph.
 // Merge repeating static parts per material. Only instantiate a site when a driver approaches it.
+/** Glazing colours: smooth, so they mirror the sky. */
+const GLASS = new Set(['#386780', '#214054', '#25859c', '#1e2633', '#292131']);
 type Site = (typeof LANDMARKS)[number];
 class SiteModel {
   root: TransformNode;
-  mats = new Map<string, StandardMaterial>();
-  parts = new Map<StandardMaterial, Mesh[]>();
-  lights: StandardMaterial[] = [];
+  mats = new Map<string, PBRMaterial>();
+  parts = new Map<PBRMaterial, Mesh[]>();
+  lights: PBRMaterial[] = [];
   constructor(
     private scene: Scene,
     place: Site,
@@ -38,13 +41,15 @@ class SiteModel {
   mat(col: string) {
     let m = this.mats.get(col);
     if (m) return m;
-    m = new StandardMaterial('site-' + col, this.scene);
-    m.diffuseColor = Color3.FromHexString(col).toLinearSpace();
-    m.specularColor = new Color3(0.07, 0.07, 0.07);
+    m = new PBRMaterial('site-' + col, this.scene);
+    m.albedoColor = Color3.FromHexString(col).toLinearSpace();
+    m.metallic = 0;
+    m.roughness = GLASS.has(col) ? 0.12 : 0.85;
+    if (!GLASS.has(col)) weather(m, { macro: 0.35, grime: 0.7 });
     this.mats.set(col, m);
     return m;
   }
-  add(mesh: Mesh, m: StandardMaterial, x: number, y: number, z: number) {
+  add(mesh: Mesh, m: PBRMaterial, x: number, y: number, z: number) {
     mesh.position.set(x, y, z);
     if (!this.parts.has(m)) this.parts.set(m, []);
     this.parts.get(m)!.push(mesh);
@@ -77,16 +82,18 @@ class SiteModel {
     const c = tex.getContext() as unknown as CanvasRenderingContext2D;
     draw(c, w, h);
     tex.update();
-    const m = this.mat('#ffffff').clone(name)!;
-    m.diffuseTexture = tex;
-    m.specularColor = Color3.Black();
+    const m = new PBRMaterial(name, this.scene);
+    m.metallic = 0;
+    m.roughness = 0.8;
+    m.albedoTexture = tex;
+    if (!lit) weather(m, { macro: 0.35, grime: 0.5 });
     if (lit) {
       m.emissiveTexture = tex;
       this.lights.push(m);
     }
     return m;
   }
-  plane(mat: StandardMaterial, x: number, y: number, z: number, w: number, h: number, rot = 0) {
+  plane(mat: PBRMaterial, x: number, y: number, z: number, w: number, h: number, rot = 0) {
     const p = this.add(
       MeshBuilder.CreatePlane('detail', { width: w, height: h, sideOrientation: Mesh.DOUBLESIDE }, this.scene),
       mat,
@@ -214,8 +221,6 @@ class SiteModel {
     const red = '#d63320',
       white = '#fff6dd',
       iron = '#223649';
-    this.mat(red).emissiveColor.set(0.28, 0.014, 0.006);
-    this.mat(white).emissiveColor.set(0.55, 0.48, 0.39);
     for (let i = 0; i < 7; i++)
       this.drum(i % 2 ? white : red, 0, 3 + i * 6, 0, 13 - i * 0.72, 13 - (i + 1) * 0.72, 6, 3).rotation.y = 0.3;
     for (let i = 0; i < 13; i++) this.box(iron, -3.8 + i * 0.18, 2 + i * 3, -0.4, 0.65, 1.45, 3.25);
@@ -247,9 +252,6 @@ class SiteModel {
   tidel() {
     const glass = '#386780',
       trim = '#d8dbd4';
-    this.mat(trim).emissiveColor.set(0.28, 0.29, 0.32);
-    this.mat(glass).emissiveColor.set(0.045, 0.12, 0.18);
-    this.mat('#214054').emissiveColor.set(0.02, 0.06, 0.11);
     this.box(glass, 0, 24, 0, 150, 48, 76);
     for (let s of [-1, 1]) {
       for (let i = 0; i < 14; i++) {
@@ -266,7 +268,7 @@ class SiteModel {
     }
   }
   lighting(d: number) {
-    for (const m of this.lights) m.emissiveColor.set(0.25 + d * 0.72, 0.21 + d * 0.62, 0.16 + d * 0.36);
+    for (const m of this.lights) m.emissiveColor.set(0.04 + d * 0.93, 0.035 + d * 0.8, 0.03 + d * 0.5);
   }
 }
 export class ChennaiLandmarks {

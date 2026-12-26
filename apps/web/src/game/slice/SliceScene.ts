@@ -7,6 +7,7 @@
  *  - shader warm-up before the first interactive frame.
  * Visual only. Positions come from the shared vehicle physics / traffic AI.
  */
+import { ChaseRig } from '../render/chase';
 import {
   Color3,
   Color4,
@@ -72,7 +73,7 @@ export class SliceScene {
   private lamps: Record<SignalColor, { on: Mesh; off: Mesh }> | null = null;
   private signalKey = '';
   private camPos = new Vector3();
-  private camYaw = 0;
+  private readonly chase = new ChaseRig();
   private scale: number;
   private fpsWin: number[] = [];
   private rain = false;
@@ -140,7 +141,7 @@ export class SliceScene {
     const ktx = new URLSearchParams(location.search).get('ktx2') !== '0';
     setSliceKtx2(ktx);
     configureKtx2();
-    const sky = new Texture(`${ASSET_BASE}/env/${ktx ? 'sky.ktx2' : 'sky.webp'}`, scene, true, true);
+    const sky = new Texture(`${ASSET_BASE}/env/${ktx ? 'sky.ktx2' : 'sky.webp'}`, scene, true, false);
     sky.uScale = -1;
     sky.wrapU = Texture.WRAP_ADDRESSMODE;
     sky.wrapV = Texture.CLAMP_ADDRESSMODE;
@@ -397,17 +398,12 @@ export class SliceScene {
   updateCamera(p: CarPose, speed: number, dt: number) {
     // rain volume centred ~14 m ahead of the car (what the chase camera sees), not around it
     this.fx.setRain(this.rain && !OFF.has('fx'), new Vector3(p.x + Math.sin(p.heading) * 14, 0, p.z + Math.cos(p.heading) * 14));
-    let dy = p.heading - this.camYaw;
-    dy = Math.atan2(Math.sin(dy), Math.cos(dy));
-    this.camYaw += dy * (1 - Math.exp(-dt * 5));
-    const fx = Math.sin(this.camYaw);
-    const fz = Math.cos(this.camYaw);
     const tall = this.engine.getAspectRatio(this.camera) < 1;
-    const back = (tall ? 5.4 : 6.2) + Math.min(2.6, speed * 0.05);
-    const target = new Vector3(p.x - fx * back, (tall ? 2.9 : 2.05) + Math.min(0.7, speed * 0.012), p.z - fz * back);
+    const back = this.chase.update(p.heading, speed, dt, tall ? 5.4 : 6.2);
+    const fx = Math.sin(this.chase.yaw);
+    const fz = Math.cos(this.chase.yaw);
+    this.camPos.set(p.x - fx * back, (tall ? 2.9 : 2.05) + Math.min(0.7, speed * 0.012), p.z - fz * back);
     const look = tall ? new Vector3(p.x + fx * 9, -1.2, p.z + fz * 9) : new Vector3(p.x + fx * 7, 0.95, p.z + fz * 7);
-    if (this.camPos.lengthSquared() === 0) this.camPos.copyFrom(target);
-    this.camPos = Vector3.Lerp(this.camPos, target, 1 - Math.exp(-dt * 9));
     this.camera.position.copyFrom(this.camPos);
     this.camera.setTarget(look);
     this.veg?.update(this.camera);

@@ -2,7 +2,6 @@ import {
   BALANCE,
   CAR_RADIUS,
   NEUTRAL_INPUT,
-  TRAFFIC_TYPES,
   TrafficSystem,
   VEHICLES,
   applyImpact,
@@ -24,6 +23,8 @@ import {
   deHeading,
   wrapAngle,
   resolveStatic,
+  resolveTraffic,
+  type TrafficBody,
   stepVehicle,
   type Building,
   type RoadNetwork,
@@ -560,7 +561,7 @@ export class WorldSim {
     }
     this.resolveCarCollisions();
     const poses = this.traffic.poses();
-    this.resolveTrafficCollisions(poses);
+    this.resolveTrafficCollisions(poses, dt);
     const obstacles: { x: number; z: number }[] = [...this.cars.values()].map((c) => c.state);
     for (const b of this.barriers) obstacles.push(b);
     this.traffic.step(dt, this.simMs, obstacles);
@@ -709,29 +710,11 @@ export class WorldSim {
   }
 
   /** Squad car vs traffic: traffic is kinematic (it yields via its own logic); the car bounces. */
-  private resolveTrafficCollisions(poses: { x: number; z: number; type: keyof typeof TRAFFIC_TYPES; heading: number; speed: number }[]) {
+  private resolveTrafficCollisions(poses: readonly TrafficBody[], dt: number) {
     for (const car of this.cars.values()) {
       if (this.isGhost(car) || car.held || car.auto) continue;
       for (const p of poses) {
-        // Reject pairs beyond the maximum collision radius before type lookup or square root.
-        if(Math.abs(car.state.x-p.x)>CAR_RADIUS+2.5||Math.abs(car.state.z-p.z)>CAR_RADIUS+2.5)continue;
-        const r = TRAFFIC_TYPES[p.type].length / 2;
-        const dx = car.state.x - p.x;
-        const dz = car.state.z - p.z;
-        const d = Math.hypot(dx, dz);
-        const min = CAR_RADIUS + Math.min(r, 2.5);
-        if (d >= min || d < 1e-6) continue;
-        const nx = dx / d;
-        const nz = dz / d;
-        const tvx = Math.sin(p.heading) * p.speed;
-        const tvz = Math.cos(p.heading) * p.speed;
-        const rv = (car.state.vx - tvx) * nx + (car.state.vz - tvz) * nz;
-        let s = { ...car.state, x: p.x + nx * min, z: p.z + nz * min };
-        if (rv < 0) {
-          s = { ...s, vx: s.vx - 1.5 * rv * nx, vz: s.vz - 1.5 * rv * nz };
-          s = applyImpact(s, -rv, car.params);
-        }
-        car.state = s;
+        car.state = resolveTraffic(car.state, p, car.params, dt).state;
       }
     }
   }
