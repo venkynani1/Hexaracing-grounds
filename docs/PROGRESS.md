@@ -2,6 +2,19 @@
 
 Update this at the end of every session: what runs, what's tested, what's next, open risks.
 
+## 2026-12-26 — Realism, stage 2: traffic vehicles
+
+- 50 original models at real sizes (6 hatchbacks, 5 sedans, 5 SUVs, 4 vans, 8 motorcycles, 5 scooters, 4 city buses,
+  3 private buses, 6 trucks, 4 autos). The model follows from the vehicle id, so the server collides with the outline
+  the phone draws and nothing extra is sent (`packages/shared/src/sim/trafficModels.ts`).
+- Wheels roll and steer; brake lights, indicators, headlights and their light on the road work. Drivers indicate up to
+  45 m before a turn and take junctions as a curve. The indicator is the only new network field (sent only when on).
+- People inside are drawn in the glass shader; the low preset leaves them out.
+- Verified: 208/208 unit and integration tests, 4/4 timing benchmarks, 11/11 Playwright tests, typecheck, build. Software
+  renderer, median FPS before → after this stage: low 30.9 → 30.5, medium 12.8 → 12.8. NOT run on a real phone.
+- Not done from the assessment: bikes filtering between lanes, bus stops, auto pickups, driver types by area, rush hour,
+  emergency vehicles, wing-mirror reflections.
+
 ## 2026-12-26 — Chennai only; victory music added
 
 - The second city was removed at Nanii's request: map, host city choice, server rebuild, map tools, docs and tests.

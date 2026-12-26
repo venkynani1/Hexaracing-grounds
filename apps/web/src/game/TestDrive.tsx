@@ -176,7 +176,7 @@ export default function TestDrive({ map }: { map: WorldMap }) {
       game.updateMe({ x: pose.x, z: pose.z, heading: pose.heading, braking: inp.brake > 0.1, steer: inp.steer, speed: fwd, nitro: inp.nitro && s.nitro > 0, slip: Math.abs(lat) + (inp.handbrake && fwd > 5 ? 3 : 0) });
       if (Math.abs(fwd) > 0.3) previewYaw = 0;
       game.updateCamera({ ...pose, nitro: inp.nitro && s.nitro > 0 }, Math.abs(fwd), frameDt, previewYaw);
-      game.updateTraffic(traffic.poses().map((t) => ({ id: t.id, type: TRAFFIC_TYPES[t.type].code, x: t.x, z: t.z, heading: t.heading })));
+      game.updateTraffic(traffic.poses().map((t) => ({ id: t.id, type: TRAFFIC_TYPES[t.type].code, x: t.x, z: t.z, heading: t.heading, turn: t.turn })));
       game.updateSignals(simMs);
       game.scene.render();
       if (now - mapAt > 300 && mapRef.current) {

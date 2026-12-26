@@ -168,6 +168,6 @@ M1–M8 automated acceptance tests pass locally. Visual rebuild done (docs/VISUA
 
 ## Code map (Realism)
 - `packages/shared/src/sim/collide.ts` — `resolveTraffic`: squad car vs traffic as real-size oriented rectangles; the ONLY traffic collision rule (server, `/test-drive`, `/slice` via `Predictor.hitTraffic`).
-- `apps/web/src/game/render/`: `weathering.ts` (wear, dirt, puddles; `setPlainSurfaces` drops the noise reads on low), `bodies.ts` (original traffic bodies), `suspension.ts`, `finish.ts`, `chase.ts` (`ChaseRig`, camera placed relative to the car), `crossings.ts` (junction paint and signal poles, worked out once per map).
+- `apps/web/src/game/render/`: `weathering.ts` (wear, dirt, puddles; `setPlainSurfaces` drops the noise reads on low), `bodies.ts` (the 50 original traffic bodies, one per key in `packages/shared/src/sim/trafficModels.ts`: change size there, looks here), `traffic.ts` (wheels, lights and occupants, from `VehicleMotion`), `suspension.ts`, `finish.ts`, `chase.ts` (`ChaseRig`, camera placed relative to the car), `crossings.ts` (junction paint and signal poles, worked out once per map).
 - `apps/web/src/game/audio/DriveAudio.ts` — synthesised sound, no audio files.
 - Tests: `apps/web/test/{realism,crossings,chase}.test.ts`, `packages/shared/test/collide.test.ts`.

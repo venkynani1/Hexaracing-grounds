@@ -150,7 +150,7 @@ export default function RacerView(props: RacerViewProps) {
     // Global map channel (1 Hz): every squad, always — names + far positions.
     const roster = new Map<number, { teamId: string; name: string; x: number; z: number; heading: number }>();
     let myCid = 0;
-    const traffic = new Interpolator<{ id: number; type: number; x: number; z: number; heading: number }>();
+    const traffic = new Interpolator<{ id: number; type: number; x: number; z: number; heading: number; turn: number }>();
     const input = inputRef.current;
     input.attach();
     let lastSnap: { simMs: number; at: number; trafficN: number; othersN: number } = { simMs: 0, at: performance.now(), trafficN: 0, othersN: 0 };
@@ -168,7 +168,7 @@ export default function RacerView(props: RacerViewProps) {
       if (snap.me) myCid = snap.me.cid;
       lastMe = snap.me;
       others.push(snap.serverTime, snap.cars.map(([id, x, z, h, , flags]) => ({ id, x, z, heading: h, flags })));
-      traffic.push(snap.serverTime, snap.traffic.map(([id, type, x, z, h]) => ({ id, type, x, z, heading: h })));
+      traffic.push(snap.serverTime, snap.traffic.map(([id, type, x, z, h, turn]) => ({ id, type, x, z, heading: h, turn: turn ?? 0 })));
       lastSnap = { simMs: snap.simMs, at: performance.now(), trafficN: snap.traffic.length, othersN: snap.cars.length };
       game.setRain(snap.rain);
     });

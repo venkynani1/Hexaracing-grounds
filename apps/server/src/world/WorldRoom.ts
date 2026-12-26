@@ -469,7 +469,7 @@ export class WorldRoom {
     if (!racerFrame && !roleFrame && !hostMapFrame && !playerMapFrame) return;
     const serverTime = this.now();
     const cars = [...this.sim.cars.values()];
-    let traffic: { id: number; type: keyof typeof TRAFFIC_TYPES; x: number; z: number; heading: number }[] | null = null;
+    let traffic: { id: number; type: keyof typeof TRAFFIC_TYPES; x: number; z: number; heading: number; turn: number }[] | null = null;
     const nearR2 = BALANCE.nearRadius ** 2;
     let mapMsg: string | null = null;
     const map = () =>
@@ -489,7 +489,11 @@ export class WorldRoom {
         traffic ??= this.sim.traffic.poses();
         const { x, z } = mine.state;
         const near: NetTraffic[] = [];
-        for (const p of traffic) if ((p.x - x) ** 2 + (p.z - z) ** 2 <= nearR2) near.push([p.id, TRAFFIC_TYPES[p.type].code, r2(p.x), r2(p.z), r4(p.heading)]);
+        for (const p of traffic) if ((p.x - x) ** 2 + (p.z - z) ** 2 <= nearR2) {
+          const n: NetTraffic = [p.id, TRAFFIC_TYPES[p.type].code, r2(p.x), r2(p.z), r4(p.heading)];
+          if (p.turn) n.push(p.turn);
+          near.push(n);
+        }
         const others: NetCarLite[] = [];
         for (const c of cars) {
           if (c === mine) continue;

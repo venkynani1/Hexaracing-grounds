@@ -182,8 +182,8 @@ export const CAR_FLAG_GHOST = 2;
 export type NetCarLite = [number, number, number, number, number, number];
 /** Global map channel entry (every squad, always): [cid, teamId, squadName, x, z, heading] */
 export type MapCar = [number, string, string, number, number, number];
-/** [id, typeCode, x, z, heading] */
-export type NetTraffic = [number, number, number, number, number];
+/** [id, typeCode, x, z, heading, indicator (−1 left, 1 right; left out when off)] */
+export type NetTraffic = [number, number, number, number, number, number?];
 
 export interface Snapshot {
   t: 'snap';

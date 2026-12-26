@@ -37,7 +37,7 @@ import {
   type AbstractMesh,
 } from '@babylonjs/core';
 import {
-  TRAFFIC_TYPES,TRAFFIC_TYPE_BY_CODE,feature,edgesNear,surface,ProceduralBuildings,
+  modelOf,TRAFFIC_TYPE_BY_CODE,feature,edgesNear,surface,ProceduralBuildings,
   generateBuildings,
   hash32,
   signalGroup,
@@ -54,7 +54,7 @@ import { loadContainer } from './render/assets';
 import { CameraFinish } from './render/finish';
 import { Fx } from './render/fx';
 import { createSky, createWorldMaterials, type WorldMaterials } from './render/materials';
-import { TrafficRenderer } from './render/traffic';
+import { TrafficRenderer, type TrafficItem } from './render/traffic';
 import { CarFleet, HeroCar, buildCarTemplate, type CarPose, type CarTemplate } from './render/vehicles';
 import { CELL, WorldBuilder, Y, type CellContent } from './render/world';
 
@@ -667,7 +667,7 @@ export class GameScene {
     );
   }
 
-  updateTraffic(items: { id: number; type: number; x: number; z: number; heading: number }[]) {
+  updateTraffic(items: TrafficItem[]) {
     if (this.ablate.noTraffic) items = [];
     // Draw-distance cull (visual only): far traffic is fogged out anyway.
     const c = this.camera.position;
@@ -676,10 +676,10 @@ export class GameScene {
   }
 
   /** A vehicle queueing behind you would fill the chase view: leave out whatever stands between the camera and your car. */
-  private blocksCamera(t: { type: number; x: number; z: number; heading: number }) {
+  private blocksCamera(t: TrafficItem) {
     const c = this.camera.position;
     if (!BEHIND.has(this.camMode) || !this.hero || c.y > 5) return false;
-    const size = TRAFFIC_TYPES[TRAFFIC_TYPE_BY_CODE[t.type] ?? 'car'];
+    const size = modelOf(TRAFFIC_TYPE_BY_CODE[t.type] ?? 'car', t.id);
     const me = this.hero.root.position;
     const sin = Math.sin(t.heading);
     const cos = Math.cos(t.heading);

@@ -295,7 +295,8 @@ export default function SliceDrive({ map }: { map: WorldMap }) {
           p.step(inp);
           const s = p.state!;
           traffic!.step(STEP, simMs, [{ x: s.x, z: s.z }]);
-          p.hitTraffic(traffic!.poses());
+          // The slice draws its own licensed car for all traffic: collide with the nominal size, not the model catalogue.
+          p.hitTraffic(traffic!.poses().map((t) => ({ ...t, id: undefined })));
           // keep the six cars around the player: anything far behind or outside the slice is recycled onto the
           // drive path 60–260 m ahead (out of sight in the haze), so there is always traffic to drive through
           {

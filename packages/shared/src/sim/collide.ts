@@ -1,4 +1,5 @@
 import { TRAFFIC_TYPES, type TrafficType } from './traffic';
+import { modelOf, TRAFFIC_MODELS } from './trafficModels';
 import { applyImpact, type VehicleParams, type VehicleState } from './vehicle';
 
 /**
@@ -11,12 +12,12 @@ export const CAR_BOX = { length: 4.4, width: 1.9 } as const;
 const HL = CAR_BOX.length / 2;
 const HW = CAR_BOX.width / 2;
 const CAR_REACH = Math.hypot(HL, HW);
-const REACH = Object.fromEntries(
-  Object.entries(TRAFFIC_TYPES).map(([k, t]) => [k, CAR_REACH + Math.hypot(t.length, t.width) / 2]),
-) as Record<TrafficType, number>;
-const MAX_REACH = Math.max(...Object.values(REACH));
+const MAX_REACH =
+  CAR_REACH + Math.max(...[...Object.values(TRAFFIC_TYPES), ...Object.values(TRAFFIC_MODELS).flat()].map((t) => Math.hypot(t.length, t.width))) / 2;
 
 export interface TrafficBody {
+  /** Selects the exact model; without it the nominal size of the type is used. */
+  id?: number;
   x: number;
   z: number;
   heading: number;
@@ -29,11 +30,9 @@ export function resolveTraffic(s: VehicleState, t: TrafficBody, params: VehicleP
   const dx = s.x - t.x;
   const dz = s.z - t.z;
   if (Math.abs(dx) > MAX_REACH || Math.abs(dz) > MAX_REACH) return { state: s, impact: 0 };
-  const reach = REACH[t.type];
-  if (dx * dx + dz * dz > reach * reach) return { state: s, impact: 0 };
-
-  const hl = TRAFFIC_TYPES[t.type].length / 2;
-  const hw = TRAFFIC_TYPES[t.type].width / 2;
+  const size = t.id === undefined ? TRAFFIC_TYPES[t.type] : modelOf(t.type, t.id);
+  const hl = size.length / 2;
+  const hw = size.width / 2;
   const cs = Math.sin(s.heading);
   const cc = Math.cos(s.heading);
   const ts = Math.sin(t.heading);

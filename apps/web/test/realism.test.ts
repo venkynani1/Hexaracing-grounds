@@ -1,8 +1,9 @@
 import { NullEngine, Scene } from '@babylonjs/core';
-import { TRAFFIC_TYPES } from '@redline/shared';
+import { TRAFFIC_MODELS } from '@redline/shared';
 import { describe, expect, it } from 'vitest';
 import { engineRpm, pickGear } from '../src/game/audio/DriveAudio';
-import { autoParts, busParts, carParts, lorryParts, motorcycleParts, type Part } from '../src/game/render/bodies';
+import { modelParts, Surface, type Part } from '../src/game/render/bodies';
+import { VehicleMotion } from '../src/game/render/traffic';
 import { Spring } from '../src/game/render/suspension';
 import { wearNoise } from '../src/game/render/weathering';
 
@@ -20,29 +21,68 @@ function extent(parts: Part[]) {
 
 describe('traffic bodies match what you can hit', () => {
   const scene = new Scene(new NullEngine());
-  const grey: [number, number, number] = [0.5, 0.5, 0.5];
-  const cases: [string, () => Part[], { length: number; width: number }, [number, number]][] = [
-    ['sedan', () => carParts(scene, 'sedan', grey), TRAFFIC_TYPES.car, [1.4, 1.6]],
-    ['hatchback', () => carParts(scene, 'hatch', grey), TRAFFIC_TYPES.car, [1.4, 1.65]],
-    ['people-carrier', () => carParts(scene, 'carrier', grey), TRAFFIC_TYPES.car, [1.65, 1.85]],
-    ['lorry', () => lorryParts(scene), TRAFFIC_TYPES.truck, [2.5, 3.2]],
-    ['bus', () => busParts(scene), TRAFFIC_TYPES.bus, [2.9, 3.3]],
-    ['auto-rickshaw', () => autoParts(scene), TRAFFIC_TYPES.auto, [1.6, 1.9]],
-    ['motorcycle', () => motorcycleParts(scene, grey, grey), TRAFFIC_TYPES.motorcycle, [1.5, 1.9]],
-  ];
-  it('stays light enough for phones', () => {
-    const tris = Object.fromEntries(cases.map(([n, make]) => [n, make().reduce((s, p) => s + p.mesh.getTotalIndices() / 3, 0)]));
-    for (const [name, t] of Object.entries(tris)) expect(t, name).toBeLessThan(3000);
-  });
-  it.each(cases)('%s: real height, on the ground, inside its collision footprint', (_n, make, size, [lo, hi]) => {
-    const e = extent(make());
+  const HEIGHT: Record<string, [number, number]> = { hatch: [1.35, 1.75], sedan: [1.4, 1.65], suv: [1.55, 1.95], van: [1.75, 2.2], bike: [1.4, 1.75], scooter: [1.4, 1.75], bus: [2.5, 3.65], truck: [1.7, 3.7], auto: [1.6, 1.85] };
+  const all = Object.values(TRAFFIC_MODELS).flat();
+  it.each(all.map((m) => [m.key, m] as const))('%s: real height, on the ground, inside its collision outline, light enough for phones', (key, m) => {
+    const parts = modelParts(scene, m);
+    const e = extent(parts);
+    const [lo, hi] = HEIGHT[key.split('-')[0]!]!;
     expect(Math.abs(e.bottom)).toBeLessThan(0.02);
     expect(e.h).toBeGreaterThan(lo);
     expect(e.h).toBeLessThan(hi);
     // Door mirrors may stick out by up to a hand's width each side; nothing else does.
-    expect(e.w).toBeLessThan(size.width + 0.3);
-    expect(e.l).toBeLessThan(size.length + 0.12);
-    expect(e.l).toBeGreaterThan(size.length * 0.88);
+    expect(e.w).toBeLessThan(m.width + 0.3);
+    expect(e.l).toBeLessThan(m.length + 0.08);
+    expect(e.l).toBeGreaterThan(m.length * 0.94);
+    expect(parts.reduce((s, p) => s + p.mesh.getTotalIndices() / 3, 0)).toBeLessThan(3000);
+    // Working parts: wheels that turn, some that steer, brake lights, headlights and all four indicators.
+    const wheels = parts.filter((p) => p.info && p.kind !== Surface.glass);
+    expect(new Set(wheels.map((p) => p.info![1])).size).toBeGreaterThanOrEqual(2);
+    expect(wheels.some((p) => p.info![2] !== 0)).toBe(true);
+    for (const k of [Surface.tail, Surface.headlamp]) expect(parts.some((p) => p.kind === k)).toBe(true);
+    expect(parts.filter((p) => p.kind === Surface.indicator)).toHaveLength(4);
+    for (const p of parts) p.mesh.dispose();
+  });
+});
+
+describe('traffic shows what it is doing', () => {
+  const item = (z: number, heading = 0, x = 0) => ({ id: 1, type: 0, x, z, heading });
+  it('wheels roll as far as the vehicle does', () => {
+    const m = new VehicleMotion(item(0), 2.6, false);
+    for (let i = 1; i <= 60; i++) m.step(item(i * 0.2), 1 / 60);
+    expect(m.rolled).toBeCloseTo(12, 5);
+  });
+  it('brake lights come on when slowing, stay on at a stop, and go off when pulling away', () => {
+    const m = new VehicleMotion(item(0), 2.6, false);
+    let z = 0;
+    let v = 14;
+    const run = (accel: number, seconds: number) => {
+      for (let i = 0; i < seconds * 60; i++) (v = Math.max(0, v + accel / 60)), (z += v / 60), m.step(item(z), 1 / 60);
+    };
+    run(0, 2);
+    expect(m.braking).toBe(false);
+    run(-4, 1);
+    expect(m.braking).toBe(true);
+    run(-4, 4);
+    expect(v).toBe(0);
+    expect(m.braking).toBe(true);
+    run(1.5, 2);
+    expect(m.braking).toBe(false);
+  });
+  it('front wheels point into a right turn, and a jump to another road is not driving', () => {
+    const m = new VehicleMotion(item(0), 2.6, false);
+    let x = 0;
+    let z = 0;
+    for (let i = 0; i < 60; i++) {
+      const h = i * 0.01;
+      x += Math.sin(h) * 0.1;
+      z += Math.cos(h) * 0.1;
+      m.step(item(z, h, x), 1 / 60);
+    }
+    expect(m.steer).toBeGreaterThan(0.1);
+    const rolled = m.rolled;
+    m.step(item(z + 400), 1 / 60);
+    expect(m.rolled).toBe(rolled);
   });
 });
 

@@ -2,6 +2,7 @@
  * Server-simulated traffic. One shared traffic state for the whole world: every client near a junction sees
  * the same queue. Deterministic given (network, seed, obstacle positions).
  */
+import { modelOf } from './trafficModels';
 import { createRng, type Rng } from '../rng';
 import {
   deEnds,
@@ -32,6 +33,9 @@ export interface Connector {
   az: number;
   bx: number;
   bz: number;
+  /** Where the two lanes' lines meet: the turn is a curve that starts and ends along them. */
+  cx: number;
+  cz: number;
   len: number;
 }
 
@@ -47,9 +51,17 @@ export interface TrafficAgent {
   /** Desired cruising factor (driver personality). */
   cruise: number;
   conn: Connector | null;
+  /** Edge picked for the junction ahead (chosen early so the driver can indicate), and which way that turns. */
+  next?: number;
+  turn: Turn;
   /** Set when an obstacle forced a stop this tick (debug/telemetry). */
   blocked: boolean;
 }
+
+/** −1 left, 1 right (indicator on), 0 straight on. */
+export type Turn = -1 | 0 | 1;
+/** Drivers indicate this far before the stop line, m. */
+const INDICATE_AT = 45;
 
 export interface TrafficPose {
   id: number;
@@ -58,6 +70,7 @@ export interface TrafficPose {
   z: number;
   heading: number;
   speed: number;
+  turn: Turn;
 }
 
 export type SignalFn = (nodeId: number, heading: number, simMs: number) => SignalColor;
@@ -74,6 +87,34 @@ export interface TrafficOptions {
   onlyType?: TrafficType;
   /** Custom spawn mix (weights per type, visual vertical slice). Default: the seeded server mix. */
   mix?: Partial<Record<TrafficType, number>>;
+}
+
+/** Which way a driver turns from one directed edge into the next; gentle bends don't count. */
+function turnOf(net: RoadNetwork, fromDe: number, toDe: number): Turn {
+  const d = deHeading(net, toDe) - deHeading(net, fromDe);
+  const a = Math.atan2(Math.sin(d), Math.cos(d));
+  return Math.abs(a) < 0.5 ? 0 : a > 0 ? 1 : -1;
+}
+
+/** Path through a junction: leaves along the old lane, arrives along the new one. */
+function connect(toDe: number, from: { x: number; z: number; heading: number }, to: { x: number; z: number; heading: number }): Connector {
+  const dx = to.x - from.x;
+  const dz = to.z - from.z;
+  const span = Math.max(1, Math.hypot(dx, dz));
+  const fx = Math.sin(from.heading);
+  const fz = Math.cos(from.heading);
+  const tx = Math.sin(to.heading);
+  const tz = Math.cos(to.heading);
+  const det = tx * fz - tz * fx;
+  // Distance along each lane to where they meet; only a corner that lies ahead of one and behind the other is a turn.
+  const along = Math.abs(det) > 0.15 ? (tx * dz - tz * dx) / det : -1;
+  const back = Math.abs(det) > 0.15 ? (fz * dx - fx * dz) / det : -1;
+  const curve = along > 0 && back > 0 && along < span * 1.5 && back < span * 1.5;
+  const cx = curve ? from.x + fx * along : (from.x + to.x) / 2;
+  const cz = curve ? from.z + fz * along : (from.z + to.z) / 2;
+  // Length of a quadratic curve, close enough: mean of its chord and its control polygon.
+  const poly = Math.hypot(cx - from.x, cz - from.z) + Math.hypot(to.x - cx, to.z - cz);
+  return { toDe, ax: from.x, az: from.z, bx: to.x, bz: to.z, cx, cz, len: Math.max(1, (2 * span + poly) / 3) };
 }
 
 const IDM = { minGap: 2.5, headway: 1.2, comfortDecel: 3, stopDecel: 4 };
@@ -139,7 +180,7 @@ export class TrafficSystem {
         }
       }
       const sl = slots[i]!;
-      this.agents.push({ id: this.nextId++, type, de: sl.de, lane: sl.lane, laneF: sl.lane, s: sl.s, speed: 0, cruise: 0.85 + this.rng.next() * 0.2, conn: null, blocked: false });
+      this.agents.push({ id: this.nextId++, type, de: sl.de, lane: sl.lane, laneF: sl.lane, s: sl.s, speed: 0, cruise: 0.85 + this.rng.next() * 0.2, conn: null, blocked: false, turn: 0 });
     }
   }
 
@@ -149,7 +190,7 @@ export class TrafficSystem {
       const sl = this.spawnPool[this.rng.int(this.spawnPool.length)]!;
       const clear = this.agents.every((b) => b === a || b.conn || b.de !== sl.de || b.lane !== sl.lane || Math.abs(b.s - sl.s) > 15);
       if (!clear) continue;
-      Object.assign(a, { de: sl.de, lane: sl.lane, laneF: sl.lane, s: sl.s, speed: 0, conn: null });
+      Object.assign(a, { de: sl.de, lane: sl.lane, laneF: sl.lane, s: sl.s, speed: 0, conn: null, next: undefined, turn: 0 });
       return;
     }
     a.speed = 0;
@@ -173,10 +214,21 @@ export class TrafficSystem {
     if (a.conn) {
       const c = a.conn;
       const t = Math.min(1, a.s / c.len);
-      return { id: a.id, type: a.type, x: c.ax + (c.bx - c.ax) * t, z: c.az + (c.bz - c.az) * t, heading: Math.atan2(c.bx - c.ax, c.bz - c.az), speed: a.speed };
+      const u = 1 - t;
+      const dx = u * (c.cx - c.ax) + t * (c.bx - c.cx);
+      const dz = u * (c.cz - c.az) + t * (c.bz - c.cz);
+      return {
+        id: a.id,
+        type: a.type,
+        x: u * u * c.ax + 2 * u * t * c.cx + t * t * c.bx,
+        z: u * u * c.az + 2 * u * t * c.cz + t * t * c.bz,
+        heading: Math.atan2(dx, dz),
+        speed: a.speed,
+        turn: a.turn,
+      };
     }
     const p = lanePoint(this.net, a.de, a.laneF, a.s);
-    return { id: a.id, type: a.type, x: p.x, z: p.z, heading: p.heading, speed: a.speed };
+    return { id: a.id, type: a.type, x: p.x, z: p.z, heading: p.heading, speed: a.speed, turn: a.turn };
   }
 
   poses(): TrafficPose[] {
@@ -193,7 +245,7 @@ export class TrafficSystem {
     onConn: TrafficAgent[],
   ) {
     const net = this.net;
-    const me = TRAFFIC_TYPES[a.type];
+    const me = modelOf(a.type, a.id);
     let gap = Infinity;
     let leadSpeed = 0;
     const consider = (g: number, v: number) => {
@@ -205,7 +257,7 @@ export class TrafficSystem {
       for (const b of byDe.get(a.de) ?? []) {
         if (b === a || b.s <= a.s) continue;
         if (Math.abs(b.laneF - a.laneF) > 0.6 && Math.abs(b.lane - a.lane) > 0) continue;
-        consider(b.s - a.s - (me.length + TRAFFIC_TYPES[b.type].length) / 2, b.speed);
+        consider(b.s - a.s - (me.length + modelOf(b.type, b.id).length) / 2, b.speed);
       }
       // Traffic signal at the end of this edge.
       const { to } = deEnds(net, a.de);
@@ -220,14 +272,14 @@ export class TrafficSystem {
         if (b === a) continue;
         const p = poses.get(b.id)!;
         const ahead = this.along(a, poses.get(a.id)!, p);
-        if (ahead && ahead.lat < 2.2 && ahead.d > 0) consider(ahead.d - (me.length + TRAFFIC_TYPES[b.type].length) / 2, b.speed);
+        if (ahead && ahead.lat < 2.2 && ahead.d > 0) consider(ahead.d - (me.length + modelOf(b.type, b.id).length) / 2, b.speed);
       }
     } else {
       for (const b of onConn) {
         if (b === a) continue;
         const p = poses.get(b.id)!;
         const ahead = this.along(a, poses.get(a.id)!, p);
-        if (ahead && ahead.lat < 2.2 && ahead.d > 0 && ahead.d < 30) consider(ahead.d - (me.length + TRAFFIC_TYPES[b.type].length) / 2, b.speed);
+        if (ahead && ahead.lat < 2.2 && ahead.d > 0 && ahead.d < 30) consider(ahead.d - (me.length + modelOf(b.type, b.id).length) / 2, b.speed);
       }
     }
     // Squad cars (and any other dynamic obstacle) in our path.
@@ -292,6 +344,7 @@ export class TrafficSystem {
           const over = a.s - a.conn.len;
           a.de = a.conn.toDe;
           a.conn = null;
+          a.turn = 0;
           a.s = deStart(net, a.de) + over;
         }
         return;
@@ -305,17 +358,24 @@ export class TrafficSystem {
         this.tryLaneChange(a);
       }
       a.s += move;
+      if (a.next === undefined && a.s > stopS - INDICATE_AT && a.s < stopS) {
+        const n = this.chooseNext(a, deEnds(net, a.de).to.id);
+        if (n !== null) (a.next = n), (a.turn = turnOf(net, a.de, n));
+      }
       if (a.s >= stopS) {
         // Enter the junction: pick an outgoing edge (no U-turn), seeded.
         const { to } = deEnds(net, a.de);
-        const toDe = this.chooseNext(a, to.id);
+        const planned = a.next !== undefined && !this.blockedEdges.has(a.next >> 1) ? a.next : null;
+        const toDe = planned ?? this.chooseNext(a, to.id);
+        a.next = undefined;
         if (toDe === null) return this.respawn(a);
+        a.turn = turnOf(net, a.de, toDe);
         const lane = Math.min(a.lane, net.edges[toDe >> 1]!.lanes - 1);
         const from = lanePoint(net, a.de, a.laneF, stopS);
         const dest = lanePoint(net, toDe, lane, deStart(net, toDe));
         a.lane = lane;
         a.laneF = lane;
-        a.conn = { toDe, ax: from.x, az: from.z, bx: dest.x, bz: dest.z, len: Math.max(1, Math.hypot(dest.x - from.x, dest.z - from.z)) };
+        a.conn = connect(toDe, from, dest);
         a.s = a.s - stopS;
       }
     });
