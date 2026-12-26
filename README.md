@@ -1,5 +1,7 @@
 # CODE REDLINE: ROAD TO HEXAWARE
 
+**Start here** — [Play on one computer or four devices](START-HERE.md).
+
 Race. Decode. Survive. Arrive.
 
 A 60-minute live multiplayer racing event: 30 squads, 120 players, one shared 3D Chennai world, one destination — Hexaware, Siruseri.

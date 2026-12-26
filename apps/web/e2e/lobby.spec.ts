@@ -84,15 +84,22 @@ test('M2: racer view renders the world, FPS > 0, touch input moves the car on th
   await expect.poll(async () => (await world()).released, { timeout: 15_000 }).toBe(true);
   const before = (await world()).cars[0];
 
-  // Hold the on-screen GAS pad (touch/pointer), steer a little right.
+  // Use a physical touch sequence so the pedal receives valid pointer capture.
   const gas = p.getByTestId('btn-throttle');
-  await gas.dispatchEvent('pointerdown', { pointerId: 1, isPrimary: true });
-  await p.waitForTimeout(2500);
-  await gas.dispatchEvent('pointerup', { pointerId: 1, isPrimary: true });
-
-  const after = (await world()).cars[0];
-  const moved = Math.hypot(after.x - before.x, after.z - before.z);
-  expect(moved).toBeGreaterThan(5);
+  const rect = (await gas.boundingBox())!;
+  const device = await p.context().newCDPSession(p);
+  await device.send('Input.dispatchTouchEvent', {
+    type: 'touchStart',
+    touchPoints: [{ x: rect.x + rect.width / 2, y: rect.y + rect.height / 2, id: 1 }],
+  });
+  try {
+    await expect.poll(async () => {
+      const after = (await world()).cars[0];
+      return Math.hypot(after.x - before.x, after.z - before.z);
+    }, { timeout: 15000 }).toBeGreaterThan(5);
+  } finally {
+    await device.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  }
   await expect.poll(async () => Number(await p.getByTestId('hud-speed').getAttribute('data-speed'))).toBeGreaterThanOrEqual(0);
   await expect(p.getByTestId('minimap')).toBeVisible();
   await p.screenshot({ path: 'test-results/racer-view.png' });
@@ -140,6 +147,23 @@ function decodeFourKey(c: { RACER: string; ENGINEER: string; DECEIVER: string; C
   const l4 = String.fromCharCode(64 + Number(c.CAPTAIN.match(/number (\d+)/)![1]));
   return `${l1}${l2}${word![ords.indexOf(ord!)]}${l4}`;
 }
+
+test('Crew modes, radio, supply and privacy across four clients',async({request})=>{
+ const {captain,racer,engineer,deceiver}=squadPages;
+ expect((await request.post(SERVER_URL+'/api/host/warp',{headers:{'x-host-key':HOST_KEY},data:{toElapsedMs:181000}})).ok()).toBe(true);
+ await expect(captain.getByTestId('relay')).toContainText('Blackout',{timeout:15000});
+ await engineer.getByTestId('mode-Eco').click();
+ await expect(racer.locator('.cr-pilot summary')).toContainText('Eco',{timeout:12000});
+ await captain.getByRole('button',{name:'Turn left',exact:true}).click();
+ await expect(deceiver.locator('.cr-flash')).toContainText('Turn left');
+ await expect(engineer.getByTestId('relay')).toContainText('banks');
+ await expect(captain.getByTestId('relay')).not.toContainText('banks');
+ await expect(deceiver.getByTestId('relay')).toContainText('altered');
+ await captain.getByText('Supply shop',{exact:false}).first().click();
+ await captain.getByRole('button',{name:/Fuel · 65/}).click();
+ await expect(captain.locator('.cr-flash')).toContainText('Fuel delivered');
+ await engineer.screenshot({path:'test-results/engineer.png'});
+});
 
 test('M4: four browser contexts, every role UI active at once during one challenge window', async ({ request }) => {
   const { captain, racer, engineer, deceiver } = squadPages;

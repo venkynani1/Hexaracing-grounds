@@ -3,7 +3,7 @@ import { defineConfig, devices } from '@playwright/test';
 const SERVER_PORT = 2599;
 const WEB_PORT = 5199;
 export const HOST_KEY = 'e2e-host-key-0001';
-export const SERVER_URL = `http://localhost:${SERVER_PORT}`;
+export const SERVER_URL = `http://127.0.0.1:${SERVER_PORT}`;
 
 export default defineConfig({
   testDir: './e2e',
@@ -11,7 +11,7 @@ export default defineConfig({
   fullyParallel: false,
   workers: 1,
   reporter: process.env.CI ? 'list' : 'line',
-  use: { baseURL: `http://localhost:${WEB_PORT}`, trace: 'off' },
+  use: { launchOptions: process.env.SYSTEM_CHROME ? { executablePath:process.env.SYSTEM_CHROME,args:['--enable-unsafe-swiftshader','--no-sandbox'] } : {}, baseURL: `http://127.0.0.1:${WEB_PORT}`, trace: 'off' },
   projects: [{ name: 'mobile-chromium', use: { ...devices['Pixel 7'] } }],
   webServer: [
     {
@@ -21,10 +21,10 @@ export default defineConfig({
       reuseExistingServer: false,
       timeout: 60_000,
       env: {
-        PORT: String(SERVER_PORT),
+        HOST: '127.0.0.1', PORT: String(SERVER_PORT),
         HOST_ADMIN_KEY: HOST_KEY,
         SESSION_SECRET: 'e2e-session-secret-e2e-session-secret',
-        PUBLIC_WEB_ORIGIN: `http://localhost:${WEB_PORT}`,
+        PUBLIC_WEB_ORIGIN: `http://127.0.0.1:${WEB_PORT}`,
         EVENT_NAME: 'e2e',
         DATABASE_URL: '',
         // Short countdown and immediate release so the smoke test can drive within seconds.
@@ -35,11 +35,11 @@ export default defineConfig({
       },
     },
     {
-      command: 'npx vite',
+      command: 'npx vite --host 127.0.0.1',
       port: WEB_PORT,
       reuseExistingServer: false,
       timeout: 60_000,
-      env: { WEB_PORT: String(WEB_PORT), REDLINE_DEV_SERVER: `http://localhost:${SERVER_PORT}` },
+      env: { WEB_PORT: String(WEB_PORT), REDLINE_DEV_SERVER: `http://127.0.0.1:${SERVER_PORT}` },
     },
   ],
 });

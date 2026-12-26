@@ -1,3 +1,4 @@
+import { ChennaiLandmarks } from './render/Chennai';
 /**
  * The racer's 3D view of the ONE shared world. Visual only — every position comes from the server snapshot or
  * the shared client prediction; nothing here can change gameplay.
@@ -12,7 +13,7 @@ import { roadsideVegForCell } from './render/roadsideVeg';
 import { Vegetation } from './slice/vegetation';
 import type { VegItem } from './slice/build';
 import {
-  Color3,
+  SpotLight,Color3,
   Color4,
   DefaultRenderingPipeline,
   DirectionalLight,
@@ -34,7 +35,7 @@ import {
   type AbstractMesh,
 } from '@babylonjs/core';
 import {
-  ProceduralBuildings,
+  feature,edgesNear,surface,ProceduralBuildings,
   generateBuildings,
   hash32,
   signalGroup,
@@ -56,7 +57,7 @@ import { CELL, WorldBuilder, Y, type CellContent } from './render/world';
 
 export type { CarPose } from './render/vehicles';
 export type Quality = 'low' | 'medium' | 'high' | 'ultra';
-export type CameraMode = 'chase' | 'hood' | 'top';
+export type CameraMode = 'rear' | 'chase' | 'hood' | 'top';
 /** Measurement-only switches (perf audit ablations). Never used in the live event. */
 export interface Ablation {
   noShadows?: boolean;
@@ -91,7 +92,7 @@ export function teamColor(id: string): Color3 {
 }
 
 const SUN_DIR = new Vector3(-0.42, -0.78, 0.46).normalize();
-const SKY_CLEAR = { fog: new Color3(0.74, 0.79, 0.84), sun: 7, env: 0.42 };
+const SKY_CLEAR = { fog: new Color3(0.74, 0.79, 0.84), sun: 6.6, env: 0.53 };
 const SKY_RAIN = { fog: new Color3(0.47, 0.51, 0.56), sun: 1.2, env: 0.5 };
 
 export class GameScene {
@@ -104,6 +105,7 @@ export class GameScene {
   private readonly fx: Fx;
   private shadows: ShadowGenerator | null = null;
   private pipeline: DefaultRenderingPipeline | null = null;
+  private landmarks?:ChennaiLandmarks;
   private hero: HeroCar | null = null;
   private heroTpl: CarTemplate | null = null;
   private fleet: CarFleet;
@@ -159,10 +161,11 @@ export class GameScene {
     ip.toneMappingEnabled = true;
     ip.toneMappingType = ImageProcessingConfiguration.TONEMAPPING_ACES;
     ip.exposure = 0.95;
-    ip.contrast = 1.3;
+    ip.contrast = 1.13;
 
     const hemi = new HemisphericLight('hemi', new Vector3(0, 1, 0), scene);
-    hemi.intensity = 0.18;
+    hemi.intensity = 0.46;
+    hemi.diffuse.set(0.84, 0.91, 1);
     hemi.groundColor = new Color3(0.35, 0.3, 0.25);
     this.sun = new DirectionalLight('sun', SUN_DIR.clone(), scene);
     this.sun.intensity = SKY_CLEAR.sun;
@@ -182,9 +185,29 @@ export class GameScene {
     this.camera.fov = 0.95;
     this.camera.inputs.clear();
 
-    createSky(scene, PRESETS[quality].envSize);
+    this.sky=createSky(scene, PRESETS[quality].envSize).dome.material as StandardMaterial;
+    this.beam=new SpotLight('headlamps',new Vector3(0,1,0),new Vector3(0,-.1,1),1.06,3,scene);
+    this.beam.range=74;this.beam.intensity=0;this.beam.diffuse=new Color3(1,.96,.84);
     if (ablate.noIBL) scene.environmentTexture = null;
     this.mats = createWorldMaterials(scene);
+    const windows=new DynamicTexture('night-windows',{width:512,height:512},scene,true);
+    const pen=windows.getContext();
+    pen.fillStyle='#000';pen.fillRect(0,0,512,512);
+    for(let j=0;j<8;j++)for(let i=0;i<8;i++){
+      const n=(i*13+j*71+i*j*31)%23;
+      if(n<14)continue;
+      pen.fillStyle=n>19?'#afd6ff':n>17?'#ffdc88':'#a47f56';
+      pen.fillRect(64*i+10,64*j+15,18,33);pen.fillRect(64*i+31,64*j+15,18,33);
+    }
+    windows.update();
+    windows.wrapU=windows.wrapV=1;
+    const flats=new DynamicTexture('flat-windows',{width:512,height:512},scene,true);
+    const ctx=flats.getContext();ctx.fillStyle='black';ctx.fillRect(0,0,512,512);
+    ctx.fillStyle='#f3bb77';ctx.fillRect(58,46,68,108);ctx.fillRect(130,46,68,108);
+    ctx.fillStyle='#afcbe5';ctx.fillRect(314,302,68,108);ctx.fillRect(386,302,68,108);
+    flats.update();flats.wrapU=flats.wrapV=1;
+    for(const mat of Object.values(this.mats.facades))mat.emissiveTexture=mat===this.mats.facades.plaster?flats:windows;
+    
     const g = MeshBuilder.CreateGround('ground', { width: 3000, height: 3000, subdivisions: 1 }, scene);
     g.position.y = Y.ground;
     const gm = this.mats.grass;
@@ -200,6 +223,7 @@ export class GameScene {
     this.exclusions = stationExclusions(map);
     this.realMap = map.id !== 'test';
     const fixed = map.id === 'test' ? generateBuildings(net, seed, stationExclusions(map)) : [];
+    if(map.id==='chennai'&&!ablate.noBuildings)this.landmarks=new ChennaiLandmarks(scene);
     this.builder = new WorldBuilder(scene, net, this.mats, ablate.noBuildings ? null : procedural, ablate.noBuildings ? [] : fixed, seed, { barrier: null });
     this.fx = new Fx(scene, PRESETS[quality].particles);
     this.fleet = new CarFleet(scene, null, null);
@@ -233,7 +257,10 @@ export class GameScene {
     this.heroTpl = hero ? buildCarTemplate(hero, scene, 'hero') : lowEnd ? await loadContainer(scene, 'cars/car_lod1.glb').then((c) => (c ? buildCarTemplate(c, scene, 'hero-low') : null)) : t1;
     this.fleet.dispose();
     this.fleet = new CarFleet(scene, t1, t2);
+    // Remove all temporary car instances before the loaded models take their places.
+    this.traffic.dispose();
     this.traffic = new TrafficRenderer(scene, t3 ?? t2);
+    this.shadowListAt = 0;
     if (barrier) {
       barrier.addAllToScene();
       const ms = barrier.meshes.filter((m): m is Mesh => m instanceof Mesh && m.getTotalVertices() > 0);
@@ -315,7 +342,7 @@ export class GameScene {
     }
     if (this.pipeline) {
       this.pipeline.bloomEnabled = P.bloom;
-      this.pipeline.bloomThreshold = 0.92;
+      this.pipeline.bloomThreshold = 0.85;
       this.pipeline.bloomWeight = 0.25;
       this.pipeline.bloomKernel = 48;
       this.pipeline.bloomScale = 0.5;
@@ -329,7 +356,7 @@ export class GameScene {
   private streamCells(x: number, z: number) {
     this.ground.position.x = Math.round(x / 300) * 300;
     this.ground.position.z = Math.round(z / 300) * 300;
-    this.routeSigns?.update(x, z);
+    this.routeSigns?.update(x, z);this.landmarks?.update(x,z,Math.max(0,this.dusk));
     const here = cellOf(x, z);
     const R = Math.ceil(PRESETS[this.quality].draw / CELL);
     const [cx, cz] = here.split(',').map(Number) as [number, number];
@@ -522,9 +549,11 @@ export class GameScene {
   /** Finale: orbiting aerial camera around a point (convoy lead), with fireworks and confetti over the gate. */
   cinematic(cx: number, cz: number, t: number) {
     this.streamCells(cx, cz);
-    const r = 70 + 25 * Math.sin(t * 0.07);
+    this.setDusk(.85);
+    const cut=Math.floor(t/11)%3;
+    const r = [70,18,38][cut]!* (1+0.22*Math.sin(t*.3));
     const target = new Vector3(cx, 2, cz);
-    this.camPos = new Vector3(cx + Math.cos(t * 0.12) * r, 28 + 10 * Math.sin(t * 0.05), cz + Math.sin(t * 0.12) * r);
+    this.camPos = new Vector3(cx + Math.cos(t * 0.12) * r, [45,6,18][cut]! + 3 * Math.sin(t * 0.25), cz + Math.sin(t * 0.12) * r);
     this.camera.position.copyFrom(this.camPos);
     this.camera.setTarget(target);
     this.veg?.update(this.camera);
@@ -661,9 +690,53 @@ export class GameScene {
     }
   }
 
+  private sky:StandardMaterial;
+  private beam:SpotLight;
+  private dusk=-1;
+  setDusk(level:number){
+    const d=Math.round(Math.max(0,Math.min(1,level))*100)/100;
+    if(d===this.dusk)return;
+    this.dusk=d;
+    const s=this.rain?SKY_RAIN:SKY_CLEAR;
+    this.sun.intensity=s.sun*(1-.89*d);
+    this.sun.diffuse.set(1,.91-.22*d,.78-.21*d);
+    this.scene.fogColor=Color3.Lerp(s.fog,new Color3(.075,.112,.185),d);
+    this.scene.environmentIntensity=s.env*(1-.35*d);
+    if(this.sky.emissiveTexture)this.sky.emissiveTexture.level=(this.rain?.64:1)*(1-.70*d);
+    this.sky.emissiveColor.set(.035,.068,.115);
+    this.builder.lighting(d);
+    for(const mat of Object.values(this.mats.facades))mat.emissiveColor.set(d*d*.98,d*d*.84,d*d*.7);
+    
+    this.beam.intensity=(d*1450+(this.rain?350:0));
+  }
+  private patches=new Map<number,Mesh>();
+  private lastRoad=0;
+  private roadDetails(x:number,z:number){
+    if(performance.now()-this.lastRoad<350)return;
+    this.lastRoad=performance.now();
+    const ids=new Set(edgesNear(this.net,x,z,180));
+    for(const [id,m] of this.patches)if(!ids.has(id)||(!this.rain&&feature(this.net,id)?.kind==='water')){m.dispose(false,true);this.patches.delete(id)}
+    for(const id of ids){
+      if(this.patches.has(id))continue;
+      const f=feature(this.net,id);if(!f||(f.kind==='water'&&!this.rain))continue;
+      const m=MeshBuilder.CreateBox('surface-'+id,{width:f.width,height:f.kind==='hump'?.14:.026,depth:f.depth},this.scene);
+      m.position.set(f.x,.015,f.z);m.rotation.y=f.angle;
+      const mat=new StandardMaterial('road-patch',this.scene);
+      mat.diffuseColor=Color3.FromHexString(f.kind==='water'?'#497182':f.kind==='hump'?'#f6ac24':'#1b1816');
+      if(f.kind==='water'){mat.alpha=.65;mat.specularPower=100}
+      if(f.kind==='hump'){
+        const tex=new DynamicTexture('stripes',{width:512,height:64},this.scene,false);
+        const ctx=tex.getContext();
+        for(let j=0;j<16;j++){ctx.fillStyle=j%2?'#151920':'#ffffff';ctx.fillRect(j*32,0,32,64)}
+        tex.update();mat.diffuseTexture=tex;
+      }
+      m.material=mat;this.patches.set(id,m);
+    }
+  }
   setRain(rain: boolean) {
     if (rain === this.rain) return;
     this.rain = rain;
+    this.dusk=-1;
     const s = rain ? SKY_RAIN : SKY_CLEAR;
     this.scene.fogColor = s.fog.clone();
     this.scene.clearColor = new Color4(s.fog.r, s.fog.g, s.fog.b, 1);
@@ -694,32 +767,38 @@ export class GameScene {
     this.sun.position.set(x - SUN_DIR.x * 120, -SUN_DIR.y * 120, z - SUN_DIR.z * 120);
   }
 
-  updateCamera(p: CarPose, speed: number, dt: number) {
+  updateCamera(p: CarPose, speed: number, dt: number, previewYaw = 0) {
+    this.roadDetails(p.x,p.z);
+    this.beam.position.set(p.x+Math.sin(p.heading)*2.4,1.02,p.z+Math.cos(p.heading)*2.4);
+    this.beam.direction.set(Math.sin(p.heading),-.095,Math.cos(p.heading));
     this.camera.minZ = this.camMode === 'hood' ? 0.3 : 0.5;
     this.streamCells(p.x, p.z);
     this.moveSun(p.x, p.z);
     this.refreshShadowCasters(performance.now());
     this.fx.setRain(this.rain && !this.ablate.noFx, new Vector3(p.x, 0, p.z));
     // Smoothed yaw so the camera swings, not snaps, through corners.
-    let dy = p.heading - this.camYaw;
+    let dy = p.heading + (this.camMode === 'chase' ? previewYaw : 0) - this.camYaw;
     dy = Math.atan2(Math.sin(dy), Math.cos(dy));
     this.camYaw += dy * (1 - Math.exp(-dt * 5));
     const fx = Math.sin(this.camYaw);
     const fz = Math.cos(this.camYaw);
     let look: Vector3;
-    if (this.camMode === 'hood') {
+    if (this.camMode === 'rear'){
+      this.camPos.set(p.x-2.5*fx,1.55,p.z-2.5*fz);
+      look=new Vector3(p.x-fx*28,1,p.z-fz*28);
+    } else if (this.camMode === 'hood') {
       const hx = Math.sin(p.heading);
       const hz = Math.cos(p.heading);
-      this.camPos.set(p.x + hx * 0.3, 1.08, p.z + hz * 0.3);
-      look = new Vector3(p.x + hx * 30, 0.9, p.z + hz * 30);
+      this.camPos.set(p.x + hx * 0.84, 1.55, p.z + hz * 0.84);
+      look = new Vector3(p.x + hx * 30, -1.6, p.z + hz * 30);
     } else if (this.camMode === 'top') {
       const target = new Vector3(p.x - fx * 2, 70, p.z - fz * 2);
       look = new Vector3(p.x + fx * 8, 0, p.z + fz * 8);
       this.camPos = Vector3.Lerp(this.camPos, target, 1 - Math.exp(-dt * 6));
     } else {
       const tall = this.engine.getAspectRatio(this.camera) < 1;
-      const back = (tall ? 5.4 : 6.2) + Math.min(2.6, speed * 0.05);
-      const target = new Vector3(p.x - fx * back, (tall ? 2.9 : 2.05) + Math.min(0.7, speed * 0.012), p.z - fz * back);
+      const back = (tall ? 5.65 : 6.85) + Math.min(2.6, speed * 0.05);
+      const target = new Vector3(p.x - fx * back, (tall ? 2.9 : 2.25) + Math.min(0.7, speed * 0.012), p.z - fz * back);
       // Portrait: aim lower so the road (not the sky) fills the tall screen.
       look = tall ? new Vector3(p.x + fx * 9, -1.2, p.z + fz * 9) : new Vector3(p.x + fx * 7, 0.95, p.z + fz * 7);
       this.camPos = Vector3.Lerp(this.camPos, target, 1 - Math.exp(-dt * 9));
@@ -727,6 +806,8 @@ export class GameScene {
       if (speed > 30) this.camPos.y += Math.sin(performance.now() * 0.05) * 0.008 * (speed - 30) * 0.1;
     }
     this.camera.position.copyFrom(this.camPos);
+    const bump=surface(this.net,p.x,p.z,this.rain).bump??0;
+    this.camera.position.y+=bump*Math.min(.17,speed*.008);
     this.camera.setTarget(look);
     this.veg?.update(this.camera);
     // Portrait phones: fix the HORIZONTAL field of view so the road isn't cropped to a slit.

@@ -24,6 +24,9 @@ export default function Finale(props: {
   timeline: ConvoyTimeline | null;
   standings: Standing[] | null;
   myTeamId?: string;
+  player?: string;
+  playerRole?: string;
+  accolades?: string[];
   onDownloadLetter?: () => Promise<void>;
   /** projector: show the replay control */
   projector?: boolean;
@@ -52,9 +55,15 @@ export default function Finale(props: {
       setErr(`3D not available: ${(e as Error).message}`);
       return;
     }
-    const cars = new Interpolator<{ id: number; x: number; z: number; heading: number; name: string; teamId: string }>(250);
+    const cars = new Interpolator<{ id: number; x: number; z: number; heading: number; name: string; teamId: string }>(
+      250,
+    );
     const unsub = props.subscribe((m) => {
-      if (m.t === 'map') cars.push(m.serverTime, m.cars.map(([cid, teamId, name, x, z, h]) => ({ id: cid, teamId, name, x, z, heading: h })));
+      if (m.t === 'map')
+        cars.push(
+          m.serverTime,
+          m.cars.map(([cid, teamId, name, x, z, h]) => ({ id: cid, teamId, name, x, z, heading: h })),
+        );
     });
     game.startCelebration();
     const t0 = performance.now();
@@ -97,49 +106,82 @@ export default function Finale(props: {
       </div>
       {props.timeline && (
         <div className="finale-note">
-          Welcome Convoy — all {props.timeline.slots.length} real squad car{props.timeline.slots.length === 1 ? '' : 's'}, one timeline.{' '}
-          {props.timeline.slots.filter((s) => s.assisted).length > 0 && `${props.timeline.slots.filter((s) => s.assisted).length} squad(s) joined via disclosed assisted entry.`}
+          Welcome Convoy — all {props.timeline.slots.length} real squad car
+          {props.timeline.slots.length === 1 ? '' : 's'}, one timeline.{' '}
+          {props.timeline.slots.filter((s) => s.assisted).length > 0 &&
+            `${props.timeline.slots.filter((s) => s.assisted).length} squad(s) joined via disclosed assisted entry.`}
         </div>
       )}
       {props.standings && (
         <div className="podium" data-testid="podium">
           <h2>Championship</h2>
+          <audio
+            aria-label="Victory cue"
+            style={{ width: '100%', height: 32 }}
+            controls
+            preload="metadata"
+            // The cue is not in the repository until its licence is recorded in docs/ASSETS.md: hide the empty player.
+            onError={(e) => (e.currentTarget.hidden = true)}
+            src="/assets/final.mp3"
+          />
+          {mine && props.player && (
+            <>
+              <p>
+                {props.player} · {props.accolades?.join(' / ') || props.playerRole}
+              </p>
+              <button
+                className="btn"
+                onClick={() => certificate(props.player!, props.playerRole!, mine, props.accolades ?? [])}
+              >
+                Save driver &amp; crew certificate
+              </button>
+            </>
+          )}
           <div className="reveal" data-testid="reveal" data-step={step}>
             {step === 0 && <div className="reveal-big">FINAL TRANSMISSION — results locked</div>}
             {step === 1 && (
               <div className="reveal-group">
-                {props.standings.filter((x) => x.rank > 10).map((x) => (
-                  <span key={x.teamId}>
-                    #{x.rank} {x.name} · {x.total}
-                  </span>
-                ))}
+                {props.standings
+                  .filter((x) => x.rank > 10)
+                  .map((x) => (
+                    <span key={x.teamId}>
+                      #{x.rank} {x.name} · {x.total}
+                    </span>
+                  ))}
               </div>
             )}
             {step === 2 && (
               <div className="reveal-group">
-                {props.standings.filter((x) => x.rank >= 4 && x.rank <= 10).map((x) => (
-                  <span key={x.teamId}>
-                    #{x.rank} {x.name} · {x.total}
-                  </span>
-                ))}
+                {props.standings
+                  .filter((x) => x.rank >= 4 && x.rank <= 10)
+                  .map((x) => (
+                    <span key={x.teamId}>
+                      #{x.rank} {x.name} · {x.total}
+                    </span>
+                  ))}
               </div>
             )}
-            {step >= 3 && step <= 5 && (() => {
-              const r = step === 3 ? 3 : step === 4 ? 2 : 1;
-              const t = props.standings!.find((y) => y.rank === r);
-              return t ? (
-                <div className={`reveal-big place-${r}`} data-testid={`reveal-place-${r}`}>
-                  {r === 1 ? 'CHAMPIONS' : r === 2 ? 'SECOND PLACE' : 'THIRD PLACE'}: {t.name} · {t.total}
-                  {r === 1 && t.members?.length ? <div className="reveal-members">{t.members.join(' · ')}</div> : null}
-                </div>
-              ) : null;
-            })()}
+            {step >= 3 &&
+              step <= 5 &&
+              (() => {
+                const r = step === 3 ? 3 : step === 4 ? 2 : 1;
+                const t = props.standings!.find((y) => y.rank === r);
+                return t ? (
+                  <div className={`reveal-big place-${r}`} data-testid={`reveal-place-${r}`}>
+                    {r === 1 ? 'CHAMPIONS' : r === 2 ? 'SECOND PLACE' : 'THIRD PLACE'}: {t.name} · {t.total}
+                    {r === 1 && t.members?.length ? (
+                      <div className="reveal-members">{t.members.join(' · ')}</div>
+                    ) : null}
+                  </div>
+                ) : null;
+              })()}
             {props.projector && (
               <button className="btn ghost" onClick={() => setReplay((n) => n + 1)} data-testid="reveal-replay">
                 Replay reveal
               </button>
             )}
           </div>
+          {step >= 6 && <RoleAwards standings={props.standings} />}
           <ol>
             {props.standings.slice(0, 10).map((s) => (
               <li key={s.teamId} className={s.teamId === props.myTeamId ? 'me' : ''}>
@@ -169,9 +211,68 @@ export default function Finale(props: {
               Download your commemorative letter (PDF)
             </button>
           )}
-          {letterMsg && <span className="hint" data-testid="letter-msg"> {letterMsg}</span>}
+          {letterMsg && (
+            <span className="hint" data-testid="letter-msg">
+              {' '}
+              {letterMsg}
+            </span>
+          )}
         </div>
       )}
     </div>
+  );
+}
+
+function certificate(player: string, role: string, s: Standing, badges: string[]) {
+  const c = document.createElement('canvas');
+  c.width = 1500;
+  c.height = 900;
+  const g = c.getContext('2d')!;
+  g.fillStyle = '#0b1221';
+  g.fillRect(0, 0, 1500, 900);
+  g.lineWidth = 3;
+  g.strokeStyle = '#c4a772';
+  g.strokeRect(40, 40, 1420, 820);
+  g.textAlign = 'center';
+  const label = (str: string, y: number, sz: number, color = '#f7f7ff') => {
+    g.fillStyle = color;
+    g.font = 'bold ' + sz + 'px system-ui';
+    g.fillText(str, 750, y, 1300);
+  };
+  label('CODE REDLINE    /    ROAD TO HEXAWARE', 155, 33, '#ff5767');
+  label('CERTIFICATE OF PARTICIPATION', 250, 28, '#c4a772');
+  label(player, 395, 94);
+  label(role + '    /    ' + s.name, 482, 42, '#8edbff');
+  label('Squad rank  #' + s.rank + '    •    ' + s.total + ' points', 575, 40);
+  label(badges.join('    /    ') || 'Race crew', 671, 33, '#e0bf79');
+  label('Commemorative game award', 795, 24, '#a4b1ca');
+  const a = document.createElement('a');
+  a.href = c.toDataURL();
+  a.download = 'Redline-Certificate.png';
+  a.click();
+}
+
+function RoleAwards({ standings }: { standings: Standing[] }) {
+  const categories = [
+    ['RACER', 'DRIVING', 'Driving'],
+    ['ENGINEER', 'CODING', 'Coding'],
+    ['DECEIVER', 'DECEPTION', 'Deception'],
+    ['CAPTAIN', 'CAPTAIN_STRATEGY', 'Strategy'],
+  ] as const;
+  return (
+    <section className="crew-awards">
+      <strong>Role honours</strong>
+      {categories.map(([role, category, title]) => {
+        const high = Math.max(0, ...standings.map((s) => s.byCategory[category] ?? 0));
+        if (!high) return null;
+        const best = standings.find((s) => s.byCategory[category] === high)!;
+        return (
+          <div key={role}>
+            {title} · <b>{best.roleMembers?.[role] ?? role}</b> / {best.name} · {high}
+          </div>
+        );
+      })}
+      <small>Highest squad score in each category. Overall rank breaks ties.</small>
+    </section>
   );
 }

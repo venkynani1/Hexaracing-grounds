@@ -1,3 +1,4 @@
+import { attachBundle } from './portable';
 import { connectPglite, connectPostgres, loadLocalEnv } from '@redline/db';
 import { buildServer, type BuiltServer } from './app';
 import { loadConfig } from './config';
@@ -29,6 +30,7 @@ async function restart() {
 }
 async function boot() {
   server = await buildServer({ config, db, restart: () => void restart() });
+  if (process.env.REDLINE_WEB_ROOT) attachBundle(server.app, process.env.REDLINE_WEB_ROOT);
   const url = await server.listen();
   console.log(`[server] CODE REDLINE world ${server.room.roomId} (event ${server.eventId}) listening on ${url}`);
 }

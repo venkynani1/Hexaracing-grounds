@@ -1,3 +1,5 @@
+import { tune } from '../crew';
+import {surface} from '../sim/surface';
 import type { VehicleCode } from '../enums';
 import type { InputMessage, InputTuple, NetCar, Snapshot } from '../protocol';
 import { applyImpact, driveEnv, NEUTRAL_INPUT, stepVehicle, VEHICLES, wrapAngle, type VehicleInput, type VehicleState } from '../sim/vehicle';
@@ -44,7 +46,7 @@ export class Predictor {
 
   private simulate(s: VehicleState, input: VehicleInput): VehicleState {
     if (this.held) return s;
-    const env = driveEnv(isOnRoad(this.net, s.x, s.z), this.rain);
+    const env = surface(this.net,s.x,s.z,this.rain);
     const next = stepVehicle(s, this.released ? input : NEUTRAL_INPUT, this.params, env, DT);
     const hit = resolveStatic(next, this.staticNear(next.x, next.z), this.net.bounds);
     return hit.impact > 0 ? applyImpact(hit.state, hit.impact, this.params) : hit.state;
@@ -78,11 +80,11 @@ export class Predictor {
     if (!snap.me) return;
     const vc = snap.me.vc as VehicleCode;
     const buffs = (snap.me.bf ?? []).map(([k]) => k as BuffKind).sort();
-    const key = `${vc}:${buffs.join(',')}`;
+    const key = `${snap.me.tune}:${vc}:${buffs.join(',')}`;
     if (key !== this.buffKey && VEHICLES[vc]) {
       this.buffKey = key;
       this.baseParams = VEHICLES[vc];
-      this.params = applyBuffs(this.baseParams, buffs);
+      this.params = tune(applyBuffs(this.baseParams, buffs), snap.me.tune);
     }
     const auth = fromNet(snap.me);
     this.held = snap.me.hd === true;

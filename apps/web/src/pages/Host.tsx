@@ -65,7 +65,8 @@ export function Host() {
       setError('Invalid host key');
     }
   }, [loadCity]);
-  const { status, offset } = useWorldSocket(hostKey ? { t: 'host_hello', hostKey } : null, onMessage);
+  const [announcement,setAnnouncement]=useState('');
+  const { status, offset,send } = useWorldSocket(hostKey ? { t: 'host_hello', hostKey } : null, onMessage);
   const live = useLiveClock(ov?.clock ?? null, offset);
 
   async function act(fn: () => Promise<unknown>) {
@@ -117,6 +118,10 @@ export function Host() {
         <section className="host-grid">
           <div className="card center">
             <ClockPanel clock={live} />
+            {st==='LIVE'&&<form onSubmit={e=>{e.preventDefault();if(announcement.trim()){send({t:'announce',text:announcement});setAnnouncement('')}}}>
+              <label>All squads · 15 second message<input maxLength={110} value={announcement} onChange={e=>setAnnouncement(e.target.value)}/></label>
+              <button className="btn" disabled={status!=='open'||!announcement.trim()}>Broadcast</button>
+            </form>}
             <div className="controls">
               {st === 'REGISTRATION_OPEN' && (
                 <>

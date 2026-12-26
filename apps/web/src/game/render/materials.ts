@@ -111,7 +111,8 @@ function frondTexture(scene: Scene): DynamicTexture {
 }
 
 export function createWorldMaterials(scene: Scene): WorldMaterials {
-  const asphalt = pbr(scene, 'asphalt', { albedo: tiled(scene, 'asphalt_diff.webp', 16), bump: tiled(scene, 'asphalt_nor.webp', 8), rough: 0.92, color: new Color3(0.78, 0.78, 0.8) });
+  const asphalt = pbr(scene, 'asphalt', { albedo: tiled(scene, 'asphalt_diff.webp', 16), bump: tiled(scene, 'asphalt_nor.webp', 8), rough: 0.92, color: new Color3(0.61, 0.65, 0.72) });
+  asphalt.environmentIntensity = 1.12;
   asphalt.metallicTexture = tiled(scene, 'asphalt_rough.webp', 4);
   asphalt.useRoughnessFromMetallicTextureGreen = true;
   asphalt.useRoughnessFromMetallicTextureAlpha = false;

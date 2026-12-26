@@ -24,7 +24,7 @@ async function req<T>(method: string, path: string, body?: unknown, headers: Rec
 }
 
 export const api = {
-  event: () => req<{ eventName: string; clock: ClockState; registrationOpen: boolean; map: 'test' | 'chennai' | 'coimbatore'; worldSeed: string }>('GET', '/api/event'),
+  event: () => req<{ practice?:boolean,eventName: string; clock: ClockState; registrationOpen: boolean; map: 'test' | 'chennai' | 'coimbatore'; worldSeed: string }>('GET', '/api/event'),
   standings: () => req<{ final: boolean; standings: import('@redline/shared').Standing[] }>('GET', '/api/standings'),
   /** Fetch the player's PDF with their bearer token and trigger a browser download. */
   downloadLetter: async (token: string) => {

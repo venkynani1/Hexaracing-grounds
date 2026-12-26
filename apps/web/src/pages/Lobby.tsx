@@ -1,3 +1,6 @@
+import {Deck} from '../crew/Deck';
+import type {CrewView} from '@redline/shared';
+import type {Receiver} from '../crew/Radio';
 import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
 import {
   formatClock,
@@ -40,6 +43,10 @@ export function Lobby() {
   const [timeline, setTimeline] = useState<ConvoyTimeline | null>(null);
   const [standings, setStandings] = useState<Standing[] | null>(null);
   const [telemetry, setTelemetry] = useState<{ car: NetCar; released: boolean } | null>(null);
+  const [crew,setCrew]=useState<CrewView|null>(null);
+  const [notice,notify]=useState('');
+  const rx=useRef<Receiver['current']>(null);
+  useEffect(()=>{if(notice){const t=setTimeout(()=>notify(''),3200);return ()=>clearTimeout(t)}},[notice]);
   const snapListeners = useRef(new Set<(s: WorldFeed) => void>());
   const subscribe = useCallback((fn: (s: WorldFeed) => void) => {
     snapListeners.current.add(fn);
@@ -75,6 +82,9 @@ export function Lobby() {
   }, []);
 
   const onMessage = useCallback((m: ServerMessage) => {
+    if(m.t==='voice'){rx.current?.(m.from,m.packet);return}
+    if(m.t==='crew'){setCrew(m.view);return}
+    if(m.t==='notice'){notify(m.text);return}
     if (m.t === 'snap' || m.t === 'map') {
       for (const fn of snapListeners.current) fn(m);
       return;
@@ -123,16 +133,20 @@ export function Lobby() {
           timeline={timeline}
           standings={standings}
           myTeamId={roster.teamId}
+          accolades={crew?.awards} player={me?.displayName} playerRole={me?.role}
           onDownloadLetter={() => api.downloadLetter(session.sessionToken)}
         />
       </Suspense>
     );
   }
 
+  const deck=inWorld&&me&&crew&&worldMap&&<Deck role={me.role} map={worldMap} world={worldState} v={crew} car={telemetry?.car}
+    elapsed={live?.elapsedMs??0} send={send} rx={rx} live={live?.status==='LIVE'&&status==='open'} notice={notice}/>;
   if (inWorld && me?.role === 'RACER' && world && worldMap) {
     return (
       <Suspense fallback={<main className="page narrow"><Brand small /><p className="muted">Loading the world…</p></main>}>
-        <RacerView teamId={roster.teamId} squadName={roster.name} seed={world.seed} clock={live} offset={offset} send={send} subscribe={subscribe} squad={squad} map={worldMap} world={worldState} token={session.sessionToken} />
+        {deck}
+        <RacerView course={crew?.course} teamId={roster.teamId} squadName={roster.name} seed={world.seed} clock={live} offset={offset} send={send} subscribe={subscribe} squad={squad} map={worldMap} world={worldState} token={session.sessionToken} />
       </Suspense>
     );
   }
@@ -145,6 +159,10 @@ export function Lobby() {
         <Brand small />
         <span className={`conn conn-${status}`} title="Connection to the world server">{status === 'open' ? 'Connected' : status === 'connecting' ? 'Connecting…' : 'Reconnecting…'}</span>
       </header>
+      {inWorld&&<nav className="crew-links"><a href="#crew">Crew desk</a><a href="#tasks">Role tasks · {squad?.challenges.filter(c=>c.status==='open').length??0} open</a><a href="#car">Squad</a></nav>}
+      <div id="crew">{deck}</div>
+      <div id="tasks"/>
+      {inWorld && squad && session && !engineerFocus && <RoleConsole view={squad} token={session.sessionToken} elapsedMs={live?.elapsedMs ?? 0} world={worldState} />}
       {engineerFocus && squad && session && (
         <div className="eng-focus">
           <div className="eng-top">
@@ -154,7 +172,7 @@ export function Lobby() {
           <RoleConsole view={squad} token={session.sessionToken} elapsedMs={live?.elapsedMs ?? 0} world={worldState} />
         </div>
       )}
-      <section className={`lobby-grid ${engineerFocus ? 'collapsed' : ''}`}>
+      <section id="car" className={`lobby-grid ${engineerFocus ? 'collapsed' : ''}`}>
         <div className="card">
           <div className="squad-head">
             <div>
@@ -215,7 +233,7 @@ export function Lobby() {
       <footer className="footer-credits">
         <a href="/credits">Credits &amp; map data: © OpenStreetMap contributors (ODbL)</a>
       </footer>
-      {inWorld && squad && session && !engineerFocus && <RoleConsole view={squad} token={session.sessionToken} elapsedMs={live?.elapsedMs ?? 0} world={worldState} />}
+
     </main>
   );
 }

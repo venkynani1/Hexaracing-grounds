@@ -1,3 +1,4 @@
+import { LANDMARKS } from './landmarks';
 /**
  * World map format. The Chennai map is DERIVED from OpenStreetMap (© OpenStreetMap contributors, ODbL 1.0)
  * by tools/mapbuild; the test grid is synthetic. Both decode into the same runtime RoadNetwork.
@@ -210,5 +211,6 @@ export function decodeMap(j: MapJson): WorldMap {
 /** Areas no procedural building may occupy: station pads and the gate parking lot. */
 export function stationExclusions(map: WorldMap) {
   const lot = gateLayout(map).lot;
-  return [...map.stations.map((s) => ({ x: s.x, z: s.z, r: s.radius + 12 })), { x: lot.x, z: lot.z, r: lot.r + 6 }];
+  const sites = map.id==='chennai'?LANDMARKS.map(site=>({x:site.x,z:site.z,r:Math.hypot(site.w,site.d)/2+8,site})):[];
+  return [...sites,...map.stations.map((s) => ({ x: s.x, z: s.z, r: s.radius + 12 })), { x: lot.x, z: lot.z, r: lot.r + 6 }];
 }

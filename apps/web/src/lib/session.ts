@@ -1,6 +1,7 @@
 import type { SessionResponse } from '@redline/shared';
 
-const KEY = 'redline.session.v1';
+const seat=new URLSearchParams(location.search).get('seat');
+const KEY=location.pathname==='/lobby'&&seat&&/^(RACER|ENGINEER|DECEIVER|CAPTAIN)$/.test(seat)?'lab.'+seat:'redline.session.v1';
 
 export function loadSession(): SessionResponse | null {
   try {

@@ -104,6 +104,9 @@ export interface InputMessage {
 }
 
 export type ClientMessage =
+  | { t: 'order'; order: import('./crew').Order }
+  | { t: 'voice'; packet: import('./crew').VoicePacket }
+  | { t: 'announce'; text: string }
   | { t: 'hello'; sessionToken: string }
   | { t: 'host_hello'; hostKey: string }
   | { t: 'ping'; clientTime: number }
@@ -112,6 +115,7 @@ export type ClientMessage =
 
 /** Full state of a squad car (own car / role telemetry). Positions rounded to 1 cm. */
 export interface NetCar {
+  tune?: import('./crew').Tune;
   /** Compact car id (1..30), stable for the event. */
   cid: number;
   id: string;
@@ -162,6 +166,7 @@ export interface Standing {
   arrival: string | null;
   /** squad members' display names (public on the podium) */
   members?: string[];
+  roleMembers?: Partial<Record<Role,string>>;
 }
 
 /** Public event ticker (projector / host): never contains answers or private clues. */
@@ -239,6 +244,9 @@ export interface WorldStatus {
 }
 
 export type ServerMessage =
+  | { t: 'crew'; view: import('./crew').CrewView }
+  | { t: 'voice'; from: Role; packet: import('./crew').VoicePacket }
+  | { t: 'notice'; text: string }
   | { t: 'welcome'; kind: 'player'; playerId: string; roomId: string; roster: Roster; clock: ClockState; world: WorldInfo }
   | { t: 'welcome'; kind: 'host'; roomId: string; overview: HostOverview }
   | { t: 'roster'; roster: Roster }

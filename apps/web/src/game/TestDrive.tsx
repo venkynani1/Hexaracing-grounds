@@ -1,3 +1,4 @@
+import {DriveKit,assist} from './DriveKit';
 /**
  * OFFLINE TEST DRIVE — the visual-quality checkpoint. Runs entirely in the browser on the real Chennai road
  * graph (OSM), with the SAME shared vehicle physics and the SAME shared traffic AI the server uses, and the same
@@ -8,7 +9,7 @@
  */
 import { useEffect, useRef, useState } from 'react';
 import {
-  NEUTRAL_INPUT,
+  scenicRoute, LANDMARKS, edgesNear, NEUTRAL_INPUT,
   Predictor,
   ProceduralBuildings,
   TRAFFIC_TYPES,
@@ -31,6 +32,7 @@ import './hud/hud.css';
 const STEP = 0.05;
 
 export default function TestDrive({ map }: { map: WorldMap }) {
+  const aid=useRef(false);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const mapRef = useRef<HTMLCanvasElement>(null);
   const input = useRef(new InputState()).current;
@@ -42,9 +44,12 @@ export default function TestDrive({ map }: { map: WorldMap }) {
   const [loaded, setLoaded] = useState(false);
   const loadedRef = useRef(false);
   const gameRef = useRef<GameScene | null>(null);
+  const [night,setNight]=useState(params.has('night'));
+  const dark=useRef(night);dark.current=night;
   const rainRef = useRef(rain);
   rainRef.current = rain;
   const bench = Number(params.get('bench') ?? 0);
+  const place = params.get("place");
   const auto = params.get('auto') === '1' || bench > 0;
   const [benchOut, setBenchOut] = useState('');
   const perf = params.get('perf') === '1';
@@ -66,11 +71,14 @@ export default function TestDrive({ map }: { map: WorldMap }) {
     void game.ready.then(() => game.scene.whenReadyAsync()).then(() => ((readyAt = performance.now()), (loadedRef.current = true), setLoaded(true)));
     // Spawn on the real final approach to the Hexaware gate (Chennai: Rajiv Gandhi Salai / OMR towards Siruseri),
     // N km before the gate. `?course=<start code>` picks another course of the same map.
-    const course = map.courses[params.get('course') ?? ''] ?? Object.values(map.courses)[0]!;
+    const scenic=scenicRoute(map,place);
+    // A stationary, three-quarter opening angle. Return to driving view on the first move.
+    let previewYaw = place === 'tidel' ? 0.52 : place === 'central' ? 0.055 : place === 'marina' ? -0.19 : 0;
+    const course = scenic ?? map.courses[params.get('course') ?? ''] ?? Object.values(map.courses)[0]!;
     const pts = coursePolyline(net, course.des);
     const total = pts[pts.length - 1]!.d;
     const km = Number(params.get('km') ?? 2.2);
-    let i0 = pts.findIndex((p) => p.d >= total - km * 1000);
+    let i0 = pts.findIndex((p) => p.d >= (scenic?.offset??(total - km * 1000)));
     if (i0 < 0) i0 = 0;
     const p0 = pts[i0]!;
     const p1 = pts[Math.min(pts.length - 1, i0 + 2)]!;
@@ -81,11 +89,19 @@ export default function TestDrive({ map }: { map: WorldMap }) {
     predictor.prev = predictor.state;
     // Shared traffic AI on the corridor (both directions where two-way).
     const corridor = new Set<number>();
-    for (const de of course.des.slice(Math.max(0, course.des.length - 80))) {
+    for (const id of edgesNear(net,p0.x,p0.z,290)) {
+      corridor.add(id*2);if(!net.edges[id]!.oneway)corridor.add(id*2+1);
+    }
+    for (const de of course.des.slice(Math.max(0,p0.k-3),p0.k+60)) {
       corridor.add(de);
       if (!net.edges[de >> 1]!.oneway) corridor.add(de ^ 1);
     }
-    const traffic = new TrafficSystem(net, { seed: 'test-drive', count: 140, spawnDe: [...corridor] });
+    const traffic = new TrafficSystem(net, { seed: 'test-drive', count: 192, spawnDe: [...corridor] });
+    // Keep the driver's launch lane clear and prevent spawn impacts.
+    for(let i=traffic.agents.length-1;i>=0;i--){
+      const p=traffic.pose(traffic.agents[i]!);
+      if(Math.hypot(p.x-p0.x,p.z-p0.z)<17)traffic.agents.splice(i,1);
+    }
     input.attach();
     let simMs = 0;
     let acc = 0;
@@ -141,7 +157,8 @@ export default function TestDrive({ map }: { map: WorldMap }) {
       while (acc >= STEP) {
         acc -= STEP;
         simMs += STEP * 1000;
-        inp = auto ? autopilot() : input.sample(STEP);
+        inp = auto ? autopilot() : input.sample(STEP,predictor.state?forwardSpeed(predictor.state):0);
+        if(aid.current&&!auto&&predictor.state)inp=assist(inp,predictor.state,net,simMs,'test-drive',rainRef.current);
         predictor.step(inp);
         const s = predictor.state!;
         traffic.step(STEP, simMs, [{ x: s.x, z: s.z }]);
@@ -163,9 +180,10 @@ export default function TestDrive({ map }: { map: WorldMap }) {
       const s = predictor.state!;
       const fwd = forwardSpeed(s);
       const lat = s.vx * Math.cos(s.heading) - s.vz * Math.sin(s.heading);
-      game.setRain(rainRef.current);
+      game.setRain(rainRef.current);game.setDusk(dark.current?1:0);
       game.updateMe({ x: pose.x, z: pose.z, heading: pose.heading, braking: inp.brake > 0.1, steer: inp.steer, speed: fwd, nitro: inp.nitro && s.nitro > 0, slip: Math.abs(lat) + (inp.handbrake && fwd > 5 ? 3 : 0) });
-      game.updateCamera(pose, Math.abs(fwd), frameDt);
+      if (Math.abs(fwd) > 0.3) previewYaw = 0;
+      game.updateCamera({ ...pose, nitro: inp.nitro && s.nitro > 0 }, Math.abs(fwd), frameDt, previewYaw);
       game.updateTraffic(traffic.poses().map((t) => ({ id: t.id, type: TRAFFIC_TYPES[t.type].code, x: t.x, z: t.z, heading: t.heading })));
       game.updateSignals(simMs);
       game.scene.render();
@@ -208,7 +226,7 @@ export default function TestDrive({ map }: { map: WorldMap }) {
   useEffect(() => gameRef.current?.setCameraMode(cam), [cam]);
 
   const qs: Quality[] = ['low', 'medium', 'high', 'ultra'];
-  const cams: CameraMode[] = ['chase', 'hood', 'top'];
+  const cams: CameraMode[] = ['chase', 'hood', 'top','rear'];
   const mm = Math.floor(hud.t / 60);
   const ss = Math.floor(hud.t % 60);
   return (
@@ -222,8 +240,9 @@ export default function TestDrive({ map }: { map: WorldMap }) {
         <button className="rh-chip" onClick={() => setRain(!rain)} data-testid="btn-rain">{rain ? 'rain' : 'dry'}</button>
         <span className="rh-chip mono" data-testid="fps" data-fps={hud.fps}>{hud.fps} fps</span>
       </div>
+      <DriveKit speed={hud.speed} health={hud.health} hood={cam==='hood'} rain={rain} night={night} aid={aid} toggleNight={()=>setNight(!night)}/>
       <MiniMap canvasRef={mapRef} />
-      <div className="rh-tag">Offline test drive · not the live event{auto ? ' · autopilot' : ''}</div>
+      <div className="rh-tag">{LANDMARKS.find(x=>x.id===place)?.name??"Chennai"} · Test drive{auto ? ' · autopilot' : ''}</div>
       <Toasts>
         <Toast tone="gold">Hexaware Gate · {(hud.dist / 1000).toFixed(1)} km</Toast>
       </Toasts>

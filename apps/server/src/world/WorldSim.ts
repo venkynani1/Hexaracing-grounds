@@ -6,7 +6,7 @@ import {
   TrafficSystem,
   VEHICLES,
   applyImpact,
-  driveEnv,
+  surface,
   forwardSpeed,
   generateBuildings,
   ProceduralBuildings,
@@ -32,7 +32,7 @@ import {
   type VehicleParams,
   type VehicleState,
   BUFFS,
-  applyBuffs,
+  applyBuffs, tune, type Tune,
   type BuffKind,
 } from '@redline/shared';
 
@@ -61,6 +61,7 @@ export const RAMMING = {
 export const STUCK = { speed: 1, offerMs: 3_000, autoMs: 6_000 } as const;
 
 export interface SimCar {
+  tune?: Tune;
   /** Compact id 1..N for snapshots. */
   cid: number;
   teamId: string;
@@ -421,7 +422,7 @@ export class WorldSim {
 
   /** Station whose zone contains the point (cars there are non-collidable so nobody can block service). */
   stationAt(x: number, z: number, pad = 0) {
-    for (const st of this.map.stations) if (Math.hypot(st.x - x, st.z - z) <= st.radius + pad) return st;
+    for (const st of this.map.stations) if ((st.x-x)**2+(st.z-z)**2 <= (st.radius+pad)**2) return st;
     return null;
   }
 
@@ -540,7 +541,12 @@ export class WorldSim {
         // Connection gone > 1 s: server AI brakes the car (not acknowledged; disclosed in DESIGN §4).
         // ≤ 3 ticks: hold (jitter buffer). Then extrapolate with the last input (connection trouble; the
         // client will be corrected). > 1 s: connection gone, server AI brakes (DESIGN §4). Neither is acked.
-        if (car.ticksSinceInput > STALE_INPUT_TICKS) this.drive(car, { ...NEUTRAL_INPUT, brake: 0.4 }, dt);
+        if (car.ticksSinceInput > STALE_INPUT_TICKS) {
+          // A held brake selects reverse near zero. A disconnected car must come to rest.
+          const v=forwardSpeed(car.state);
+          if(Math.abs(v)<0.6)car.state={...car.state,vx:0,vz:0};
+          else this.drive(car,{...NEUTRAL_INPUT,brake:v>0?0.4:0},dt);
+        }
         else if (car.ticksSinceInput > HOLD_TICKS) this.drive(car, car.lastInput, dt);
         continue;
       }
@@ -587,16 +593,16 @@ export class WorldSim {
   }
 
   private effectiveParams(car: SimCar) {
-    if (!car.buffs.size) return car.params;
+    if (!car.buffs.size) return tune(car.params, car.tune);
     const active: BuffKind[] = [];
     for (const [k, until] of car.buffs) if (until > this.simMs) active.push(k);
-    return applyBuffs(car.params, active.sort());
+    return tune(applyBuffs(car.params, active.sort()), car.tune);
   }
 
   /** One physics step of one car (shared model + static collisions + stuck detection). */
   private drive(car: SimCar, raw: VehicleInput, dt: number) {
     const input = this.released ? raw : NEUTRAL_INPUT;
-    const env = driveEnv(isOnRoad(this.net, car.state.x, car.state.z), this.rain);
+    const env = surface(this.net,car.state.x,car.state.z,this.rain);
     let s = stepVehicle(car.state, input, this.effectiveParams(car), env, dt);
     const hit = resolveStatic(s, this.buildingsNear(s.x, s.z), this.net.bounds);
     s = hit.impact > 0 ? applyImpact(hit.state, hit.impact, car.params) : hit.state;
@@ -647,9 +653,11 @@ export class WorldSim {
         const b = list[j]!;
         if (this.isGhost(a) || this.isGhost(b)) continue;
         // Cars inside a station (or held / server-driven) never collide: service and the convoy can't be blocked.
-        if (a.held || b.held || a.auto || b.auto || this.stationAt(a.state.x, a.state.z, 6) || this.stationAt(b.state.x, b.state.z, 6)) continue;
+        if (a.held || b.held || a.auto || b.auto) continue;
         const dx = b.state.x - a.state.x;
         const dz = b.state.z - a.state.z;
+        if(dx*dx+dz*dz>=R2*R2)continue;
+        if(this.stationAt(a.state.x,a.state.z,6)||this.stationAt(b.state.x,b.state.z,6))continue;
         const d = Math.hypot(dx, dz);
         if (d >= R2 || d < 1e-6) continue;
         const nx = dx / d;
@@ -705,6 +713,8 @@ export class WorldSim {
     for (const car of this.cars.values()) {
       if (this.isGhost(car) || car.held || car.auto) continue;
       for (const p of poses) {
+        // Reject pairs beyond the maximum collision radius before type lookup or square root.
+        if(Math.abs(car.state.x-p.x)>CAR_RADIUS+2.5||Math.abs(car.state.z-p.z)>CAR_RADIUS+2.5)continue;
         const r = TRAFFIC_TYPES[p.type].length / 2;
         const dx = car.state.x - p.x;
         const dz = car.state.z - p.z;

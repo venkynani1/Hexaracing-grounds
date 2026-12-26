@@ -76,6 +76,12 @@ export class WorldBuilder {
   private readonly headTpl: Mesh;
   private readonly poleTpl: Mesh;
   private readonly lampTpl: Mesh[];
+  private pools!: StandardMaterial;
+  private bulb!: StandardMaterial;
+  lighting(d:number){
+    this.bulb.emissiveColor.set(.68+d*2,.74+d*1.7,.76+d*1.1);
+    this.pools.alpha=.34*d*d;
+  }
 
   constructor(
     private readonly scene: Scene,
@@ -165,7 +171,18 @@ export class WorldBuilder {
     lm.backFaceCulling = false;
     lens.material = lm;
     lens.setEnabled(false);
-    return [body, lens];
+    this.bulb=lm;
+    const spot=MeshBuilder.CreateGround('street-light',{width:13,height:24},scene);
+    spot.bakeTransformIntoVertices(Matrix.Translation(0,.038,4));
+    const glow=new DynamicTexture('street-glow',{width:128,height:128},scene,false);
+    const pen=glow.getContext() as unknown as CanvasRenderingContext2D;
+    const grad=pen.createRadialGradient(64,64,1,64,64,64);
+    grad.addColorStop(0,'rgba(255,222,155,.84)');grad.addColorStop(.55,'rgba(255,198,128,.38)');grad.addColorStop(1,'rgba(255,188,112,0)');
+    pen.fillStyle=grad;pen.fillRect(0,0,128,128);glow.update();glow.hasAlpha=true;
+    this.pools=new StandardMaterial('light-pool',scene);this.pools.disableLighting=true;
+    this.pools.emissiveTexture=glow;this.pools.opacityTexture=glow;this.pools.alpha=0;
+    this.pools.disableDepthWrite=true;this.pools.alphaMode=1;spot.material=this.pools;spot.setEnabled(false);
+    return [body,lens,spot];
   }
 
   private makeSignMat() {
@@ -306,6 +323,7 @@ export class WorldBuilder {
     const scene = this.scene;
     const mats = this.mats;
     const road = new Geo();
+    road.col = [];
     const white = new Geo();
     const yellow = new Geo();
     const kerbTop = new Geo();
@@ -328,7 +346,28 @@ export class WorldBuilder {
       const fx = (B.x - A.x) / L;
       const fz = (B.z - A.z) / L;
       const hw = e.halfWidth;
-      road.strip(A.x, A.z, B.x, B.z, -hw, hw, Y.road, 6);
+      if (e.cls <= 3 && L > 6 && e.lanes > 0) {
+        // Soft rubber wear follows each driving lane, fading into the road edges.
+        const count = e.oneway ? e.lanes : 2 * e.lanes;
+        const width = Math.min(lw, (hw * 2) / count);
+        const edge = count * width / 2;
+        const band = (a: number, b: number, left: number, right: number) => {
+          road.strip(A.x, A.z, B.x, B.z, a, b, Y.road, 5);
+          for (const v of [left, left, right, right]) road.col!.push(v, v, v, 1);
+        };
+        if (edge < hw) band(-hw, -edge, 0.69, 1);
+        for (let k = 0; k < count; k++) {
+          const a = -edge + k * width;
+          band(a, a + width * 0.26, 1, 0.74);
+          band(a + width * 0.26, a + width * 0.5, 0.74, 1);
+          band(a + width * 0.5, a + width * 0.74, 1, 0.74);
+          band(a + width * 0.74, a + width, 0.74, 1);
+        }
+        if (edge < hw) band(edge, hw, 1, 0.69);
+      } else {
+        road.strip(A.x, A.z, B.x, B.z, -hw, hw, Y.road, 5);
+        for (let i = 0; i < 4; i++) road.col!.push(1, 1, 1, 1);
+      }
       const t0 = this.trim(e.a, L);
       const t1 = this.trim(e.b, L);
       if (L - t0 - t1 < 2) continue;
@@ -350,7 +389,7 @@ export class WorldBuilder {
       if (e.oneway) {
         const half = (e.lanes * lw) / 2;
         for (let k = 1; k < e.lanes; k++) dashed(white, -half + k * lw);
-        if (major) {
+        if (major || (e.cls <= 4 && e.lanes === 1)) {
           solid(white, half - 0.2); // left (kerb) edge line
           solid(yellow, -half + 0.2); // right (median) edge line
         }
@@ -391,7 +430,7 @@ export class WorldBuilder {
       // --- street furniture ---
       const rng = createRng(this.seed, `furn:${id}`);
       const yawRoad = Math.atan2(fx, fz);
-      if (major && seg > 4) {
+      if (e.cls <= 4 && seg > 4) {
         const sides = medianSide ? [-1] : e.cls <= 1 ? [1, -1] : [1];
         for (const side of sides)
           for (let s = rng.next() * 34 + 2; s < seg - 2; s += 34) {
@@ -474,6 +513,7 @@ export class WorldBuilder {
       if (m) (m.receiveShadows = receive), meshes.push(m);
       return m;
     };
+    while (road.col.length < (road.pos.length / 3) * 4) road.col.push(1, 1, 1, 1);
     add(road, 'road', mats.asphalt);
     add(white, 'mark-w', mats.paintWhite);
     add(yellow, 'mark-y', mats.paintYellow);
@@ -496,6 +536,7 @@ export class WorldBuilder {
     const roof = new Geo();
     const tankM: number[] = [];
     for (const b of list) {
+      if(b.tone<0)continue; // rendered by ChennaiLandmarks
       const pick = (b.tone * 997) % 1;
       const yaw = b.rot ?? 0;
       if (b.h >= 28) (pick < 0.5 ? groups.tower : groups.glass).box(b.x, b.z, b.w, b.d, Y.ground, b.h, yaw, 13, 13, 8, undefined, roof);
@@ -520,12 +561,15 @@ export class WorldBuilder {
     const inst = (tpl: Mesh, m: number[], name: string) => {
       if (!m.length) return;
       const c = tpl.clone(`${name}-${key}`, null, true, false)!;
+      // Per-cell instance matrices must not replace the buffers of earlier clones.
+      c.makeGeometryUnique();
       c.setEnabled(true);
       c.thinInstanceSetBuffer('matrix', new Float32Array(m), 16, true);
       c.isPickable = false;
       c.alwaysSelectAsActiveMesh = false;
       c.thinInstanceRefreshBoundingInfo(false);
-      detail.push(c);
+      // Signal supports and illuminated lenses should share the same visibility.
+      (name.startsWith('sig-') ? meshes : detail).push(c);
     };
     for (const t of this.lampTpl) inst(t, lampM, t.name);
     for (const t of this.palmTpl) inst(t, palmM, t.name);

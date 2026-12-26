@@ -136,7 +136,7 @@ export async function buildServer(opts: BuildOptions): Promise<BuiltServer> {
     },
     config.sessionSecret,
   );
-  room.attachSquad(squad);
+  room.attachSquad(squad,String(event.seed));
   const director = new Director(String(event.seed), sim, squad, (state) => room.broadcastWorldState(state));
   room.attachDirector(director);
   const pit = new PitService(db.db, String(event.seed), sim, squad, () => clock.elapsedMs(now()), () => director.state.fuelPriceMul);
@@ -207,7 +207,7 @@ export async function buildServer(opts: BuildOptions): Promise<BuiltServer> {
 
   /* ---------- public ---------- */
   app.get('/api/health', async () => ({ ok: true, db: await db.ping(), roomId: room.roomId, clients: room.clients.size }));
-  app.get('/api/event', async () => ({ eventName: room.eventName, clock: room.clockState(), registrationOpen: room.registrationOpen(), map: map.id, worldSeed }));
+  app.get('/api/event', async () => ({ practice:config.allowTimeWarp&&config.host==='127.0.0.1'&&config.eventName==='Local practice',eventName: room.eventName, clock: room.clockState(), registrationOpen: room.registrationOpen(), map: map.id, worldSeed }));
 
   /* ---------- registration ---------- */
   app.post('/api/squads', { preHandler: limitJoin }, async (req, reply) => {
@@ -429,6 +429,7 @@ export async function buildServer(opts: BuildOptions): Promise<BuiltServer> {
       try {
         const ctx = room.clients.get(ws);
         if (msg.t === 'ping') return send(ws, { t: 'pong', clientTime: Number(msg.clientTime) || 0, serverTime: now() });
+        if (msg.t==='order'||msg.t==='voice'||msg.t==='announce')return room.crewInput(ws,msg);
         if (msg.t === 'input') {
           room.handleInput(ws, msg);
           return;

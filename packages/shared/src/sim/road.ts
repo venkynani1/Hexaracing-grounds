@@ -262,6 +262,7 @@ export interface Building {
 }
 
 export interface Exclusion {
+  site?: Omit<Building,"tone">;
   x: number;
   z: number;
   r: number;
@@ -391,6 +392,13 @@ export const SPAWN_DE = 0;
 
 export const BUILDING_CELL = 200;
 
+// Preserve the Marina seafront and approach to the technology park. Positions
+// use the same scaled coordinates as the Chennai graph and site footprints.
+function openSpace(x:number,z:number) {
+  return (z>19700 && z<22000 && x>5640+(z-20200)*.24)
+    || (z>15440&&z<15760 && x>2880 && x<3055-(z-15500)*.22);
+}
+
 /**
  * Generates original box buildings along both sides of every road, lazily per 200 m cell, identically on
  * server (collision) and client (render). Lots never encroach on any carriageway.
@@ -421,7 +429,8 @@ export class ProceduralBuildings {
     const c1x = Math.floor((x + r) / BUILDING_CELL);
     const c0z = Math.floor((z - r) / BUILDING_CELL);
     const c1z = Math.floor((z + r) / BUILDING_CELL);
-    for (let cx = c0x; cx <= c1x; cx++) for (let cz = c0z; cz <= c1z; cz++) for (const b of this.cell(cx, cz)) out.push(b);
+    for (let cx = c0x; cx <= c1x; cx++) for (let cz = c0z; cz <= c1z; cz++) for (const b of this.cell(cx, cz)) if(b.tone>=0)out.push(b);
+    for(const e of this.exclusions)if(e.site&&Math.abs(e.x-x)<r+e.r&&Math.abs(e.z-z)<r+e.r)out.push({...e.site,tone:-1});
     return out;
   }
 
@@ -430,7 +439,11 @@ export class ProceduralBuildings {
     const x0 = cx * BUILDING_CELL;
     const z0 = cz * BUILDING_CELL;
     const out: Building[] = [];
-    const LOT = 26;
+    for (const e of this.exclusions) {
+      const b=e.site;
+      if(b && b.x>=x0 && b.x<x0+BUILDING_CELL && b.z>=z0 && b.z<z0+BUILDING_CELL)out.push({...b,tone:-1});
+    }
+    const LOT = 23;
     for (const id of edgesNear(net, x0 + BUILDING_CELL / 2, z0 + BUILDING_CELL / 2, BUILDING_CELL * 0.75 + 40)) {
       const e = net.edges[id]!;
       if (e.cls === 0) continue; // no frontage on motorways
@@ -445,22 +458,36 @@ export class ProceduralBuildings {
         const s = k * LOT;
         for (const side of [-1, 1]) {
           const rng = createRng(this.seed, `bld:${id}:${k}:${side}`);
-          if (rng.next() < 0.18) continue; // gaps: plots, gates, side streets
+          if (rng.next() < 0.09) continue; // gaps: plots, gates, side streets
           const w = 12 + rng.next() * 10; // along road
           const d = 12 + rng.next() * 14; // depth
-          const off = e.halfWidth + 6 + d / 2;
+          const off = e.halfWidth + 9 + d / 2;
           // left of travel = (−fz, fx)
           const x = a.x + fx * s - fz * off * side;
           const z = a.z + fz * s + fx * off * side;
           if (x < x0 || x >= x0 + BUILDING_CELL || z < z0 || z >= z0 + BUILDING_CELL) continue; // owned by another cell
           // Keep every carriageway (incl. other roads) clear.
           const n = nearestEdge(net, x, z, 60);
-          if (n.clearance < Math.hypot(w, d) / 2 + 3) continue;
+          if (n.clearance < Math.hypot(w, d) / 2 + 2) continue;
+          if (net.version.startsWith('chennai') && openSpace(x,z))continue;
           if (excluded(this.exclusions, x, z, Math.hypot(w, d) / 2)) continue;
           const tall = rng.next();
           out.push({ x, z, w: d, d: w, h: 6 + Math.floor(tall * tall * tall * 45), tone: rng.next(), rot });
         }
       }
+    }
+    // A second row of apartments and offices behind the shopfronts. Grid spacing
+    // gives neighbouring blocks separate plots. Leave the Marina foreshore open.
+    if(net.version.startsWith('chennai'))for(let i=0;i<4;i++)for(let j=0;j<4;j++){
+      const rng=createRng(this.seed,'block:'+cx+':'+cz+':'+i+':'+j);
+      if(rng.next()<.36)continue;
+      const x=x0+25+i*50,z=z0+25+j*50;
+      if(openSpace(x,z))continue;
+      if(excluded(this.exclusions,x,z,23))continue;
+      const near=nearestEdge(net,x,z,230);
+      if(near.clearance<49||near.clearance>190)continue;
+      const h=10+Math.floor(Math.pow(rng.next(),2.1)*48);
+      out.push({x,z,w:18+rng.next()*13,d:18+rng.next()*13,h,tone:rng.next(),rot:0});
     }
     return out;
   }

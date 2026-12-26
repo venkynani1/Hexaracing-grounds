@@ -1,0 +1,211 @@
+.rh .rh-steer {
+  left: max(14px, env(safe-area-inset-left));
+  bottom: max(16px, env(safe-area-inset-bottom));
+  flex-direction: column;
+  align-items: center;
+  gap: 9px;
+  z-index: 3;
+}
+.steer-choice {
+  display: flex;
+  gap: 2px;
+  background: #0b121de0;
+  border: 1px solid #ffffff47;
+  padding: 3px;
+  border-radius: 24px;
+  font: 600 11px system-ui;
+  color: #c1cbd8;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.steer-choice button {
+  background: transparent;
+  color: inherit;
+  border: none;
+  font: inherit;
+  cursor: pointer;
+  padding: 7px 10px;
+  border-radius: 20px;
+}
+.steer-choice [aria-pressed='true'] {
+  background: #e6edf5;
+  color: #111924;
+}
+.wheel {
+  width: clamp(128px, min(20vw, 36vh), 184px);
+  aspect-ratio: 1;
+  cursor: grab;
+  touch-action: none;
+  filter: drop-shadow(0 5px 6px #0008);
+}
+.wheel svg {
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+.wheel:active {
+  cursor: grabbing;
+}
+.arrows {
+  display: flex;
+  gap: 8px;
+}
+.arrows .rh-pad {
+  background: #111926e6;
+  border: 2px solid #adbdcd88;
+  height: 80px;
+}
+.arrows .rh-pad.down {
+  background: #24678e;
+}
+.rh .rh-pedals {
+  right: max(18px, env(safe-area-inset-right));
+  bottom: max(19px, env(safe-area-inset-bottom));
+  gap: 14px;
+  z-index: 3;
+}
+.rh .rh-aux {
+  gap: 10px;
+}
+.rh .rh-pad.sm {
+  background: #101927cf;
+  border-color: #a3b4ce70;
+}
+.foot {
+  --light: #55ffbb;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 9px 8px;
+  gap: 9px;
+  background: linear-gradient(105deg, #536074, #182331 10%, #101923 85%, #3a4456);
+  width: clamp(72px, 8vw, 90px);
+  height: clamp(115px, 25vh, 155px);
+  color: var(--light);
+  border: 1px solid #a2aec4;
+  border-bottom: 4px solid var(--light);
+  border-radius: 22px;
+  box-shadow:
+    0 5px 0 #070d15,
+    0 8px 18px #0006,
+    inset 0 1px #f4ffff77;
+  touch-action: none;
+  cursor: pointer;
+  transition: transform 0.07s;
+  font: 800 12px system-ui;
+  letter-spacing: 1px;
+}
+.foot.brake {
+  --light: #ff7777;
+  height: clamp(94px, 20vh, 120px);
+  width: clamp(80px, 9vw, 104px);
+}
+.foot i {
+  width: 83%;
+  flex: 1;
+  border-radius: 10px;
+  background: repeating-linear-gradient(0deg, #080e17 0 5px, #718297 5px 6px, #344151 6px 11px);
+  border: 1px solid #65717c;
+}
+.foot.throttle i {
+  background: repeating-linear-gradient(90deg, #080e17 0 5px, #718297 5px 6px, #344151 6px 11px);
+}
+.foot.down {
+  transform: translateY(4px) scale(0.96);
+  box-shadow:
+    0 0 16px color-mix(in srgb, var(--light) 48%, transparent),
+    inset 0 0 25px color-mix(in srgb, var(--light) 36%, transparent);
+  border-color: var(--light);
+}
+.foot.down i {
+  opacity: 0.54;
+}
+.foot > * {
+  pointer-events: none;
+}
+@media (max-width: 620px) {
+  .rh .rh-steer {
+    left: 9px;
+    gap: 6px;
+  }
+  .wheel {
+    width: min(36vw, 140px);
+  }
+  .arrows .rh-pad {
+    width: 16vw;
+    height: 76px;
+  }
+  .rh .rh-pedals {
+    right: 10px;
+    gap: 10px;
+  }
+  .foot {
+    width: min(19vw, 76px);
+    height: 121px;
+  }
+  .foot.brake {
+    width: min(21vw, 84px);
+    height: 94px;
+  }
+  .foot span {
+    font-size: 10px;
+  }
+  .rh .rh-aux {
+    position: absolute;
+    bottom: 130px;
+    right: 0;
+    flex-direction: row;
+    gap: 6px;
+  }
+  .steer-choice button {
+    padding: 6px 7px;
+    font-size: 10px;
+  }
+  .rh .rh-speedo {
+    bottom: 201px;
+    width: 104px;
+    height: 104px;
+  }
+  .rh-speed-num b {
+    font-size: 28px;
+  }
+  .rh .rh-attrib {
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+}
+@media (max-height: 495px) and (orientation: landscape) {
+  .rh .rh-steer {
+    bottom: 12px;
+    gap: 4px;
+  }
+  .rh .rh-pedals {
+    gap: 8px;
+    bottom: 12px;
+  }
+  .wheel {
+    width: min(33vh, 150px);
+  }
+  .rh .rh-speedo {
+    bottom: 12px;
+    width: 104px;
+    height: 104px;
+  }
+  .foot {
+    height: 108px;
+    width: 66px;
+  }
+  .foot.brake {
+    height: 88px;
+    width: 74px;
+  }
+  .rh .rh-aux {
+    bottom: 115px;
+  }
+  .rh .rh-pad.sm {
+    width: 46px;
+    height: 40px;
+  }
+}

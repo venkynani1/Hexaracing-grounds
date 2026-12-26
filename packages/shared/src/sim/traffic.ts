@@ -20,10 +20,11 @@ export const TRAFFIC_TYPES = {
   car: { code: 0, length: 4.5, width: 1.8, speedMul: 1.0, accel: 2.5 },
   motorcycle: { code: 1, length: 2.2, width: 0.8, speedMul: 1.05, accel: 3.0 },
   bus: { code: 2, length: 11, width: 2.5, speedMul: 0.75, accel: 1.4 },
+  auto: { code: 4, length: 2.7, width: 1.35, speedMul: 0.72, accel: 2.0 },
   truck: { code: 3, length: 9, width: 2.4, speedMul: 0.7, accel: 1.3 },
 } as const;
 export type TrafficType = keyof typeof TRAFFIC_TYPES;
-export const TRAFFIC_TYPE_BY_CODE: TrafficType[] = ['car', 'motorcycle', 'bus', 'truck'];
+export const TRAFFIC_TYPE_BY_CODE: TrafficType[] = ['car', 'motorcycle', 'bus', 'truck','auto'];
 
 export interface Connector {
   toDe: number;
@@ -128,7 +129,7 @@ export class TrafficSystem {
     }
     for (let i = 0; i < Math.min(count, slots.length); i++) {
       const r = this.rng.next();
-      let type: TrafficType = this.onlyType ?? (r < 0.6 ? 'car' : r < 0.8 ? 'motorcycle' : r < 0.9 ? 'bus' : 'truck');
+      let type: TrafficType = this.onlyType ?? (r < 0.11 ? 'auto' : r < 0.6 ? 'car' : r < 0.8 ? 'motorcycle' : r < 0.9 ? 'bus' : 'truck');
       if (this.mix) {
         const entries = Object.entries(this.mix) as [TrafficType, number][];
         let acc = r * entries.reduce((a, [, w]) => a + w, 0);
@@ -240,6 +241,7 @@ export class TrafficSystem {
   }
 
   private along(_a: TrafficAgent, pa: TrafficPose, p: { x: number; z: number }) {
+    if(Math.abs(p.x-pa.x)>61||Math.abs(p.z-pa.z)>61)return null;
     const fx = Math.sin(pa.heading);
     const fz = Math.cos(pa.heading);
     const dx = p.x - pa.x;

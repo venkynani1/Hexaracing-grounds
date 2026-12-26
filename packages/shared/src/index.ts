@@ -11,3 +11,4 @@ export * from './squad';
 export * from './map';
 export * from './director';
 export * from './levels';
+export * from './crew';

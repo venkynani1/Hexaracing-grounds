@@ -5,6 +5,13 @@
 import { Color3, DynamicTexture, Mesh, MeshBuilder, StandardMaterial, TransformNode, type Scene } from '@babylonjs/core';
 import type { RouteSign } from '@redline/shared';
 
+const tamil:Record<string,string>={
+ Adyar:'அடையாறு',Mylapore:'மயிலாப்பூர்',Triplicane:'திருவல்லிக்கேணி',Chepauk:'சேப்பாக்கம்',
+ Thoraipakkam:'துரைப்பாக்கம்',Sholinganallur:'சோழிங்கநல்லூர்',Navalur:'நாவலூர்',Guindy:'கிண்டி',
+ Kelambakkam:'கேளம்பாக்கம்',Velachery:'வேளச்சேரி',Taramani:'தரமணி',Medavakkam:'மேடவாக்கம்',
+ 'Siruseri SIPCOT IT Park':'சிறுசேரி சிப்காட்',Perumbakkam:'பெரும்பாக்கம்',Alandur:'ஆலந்தூர்',
+ Karamadai:'காரமடை',Keeranatham:'கீரணத்தம்',Ramanathapuram:'இராமநாதபுரம்',Ondipudur:'ஒண்டிப்புதூர்'
+};
 const SHOW_R = 600;
 const HIDE_R = 800;
 
@@ -93,7 +100,7 @@ export class RouteSigns {
     };
     if (place) {
       fit(s.title, '700', 150, th * 0.42);
-      if (s.sub) fit(s.sub, '500', 58, th * 0.8);
+      const line=tamil[s.title]??s.sub;if(line)fit(line,'600',70,th*0.78);
     } else {
       // "Hexaware · Siruseri  12 km" → destination line, big distance line, next area
       const [dest, dist] = s.title.split(/\s{2,}/);

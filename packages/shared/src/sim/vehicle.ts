@@ -8,6 +8,8 @@
 import type { VehicleCode } from '../enums';
 
 export interface VehicleParams {
+  fuelFactor?: number;
+  chargeFactor?: number;
   code: VehicleCode;
   name: string;
   /** Top speed on dry road, m/s. Identical for all cars: they differ in feel, not ceiling (DESIGN §8). */
@@ -51,6 +53,7 @@ export interface VehicleInput {
 }
 
 export interface DriveEnv {
+  bump?:number;
   /** Surface × weather grip multiplier (road 1.0, off-road 0.6; rain ×0.8). */
   gripMul: number;
   /** Extra rolling drag off-road. */
@@ -135,6 +138,8 @@ export function stepVehicle(s: VehicleState, input: VehicleInput, p: VehiclePara
   if (input.handbrake && vf > 0) a -= 4;
   const drag = T.dragCoef * vf * Math.abs(vf) + Math.sign(vf) * T.rolling * env.dragMul;
   a -= drag;
+  const impact=Math.max(0,Math.abs(vf)-10)*(env.bump??0);
+  a-=Math.sign(vf)*impact*1.5;
   const vfNew = vf + a * dt;
   // Braking must not flip direction within one step.
   vf = input.brake > 0 && vf > 0.3 && vfNew < 0 ? 0 : Math.abs(vfNew) < 0.05 && throttle === 0 ? 0 : vfNew;
@@ -165,9 +170,9 @@ export function stepVehicle(s: VehicleState, input: VehicleInput, p: VehiclePara
   const vz = vf2 * ch - vr2 * sh;
 
   const dist = Math.hypot(vx, vz) * dt;
-  const fuel = Math.max(0, s.fuel - T.fuelIdlePerS * dt - T.fuelPerMetre * dist * (0.35 + 0.65 * throttle));
-  const tires = Math.max(0, s.tires - T.tireWearPerSlip * Math.abs(vr) * dt);
-  const nitro = useNitro ? Math.max(0, s.nitro - T.nitroBurnPerS * dt) : Math.min(100, s.nitro + T.nitroRegenPerS * dt);
+  const fuel = Math.max(0, s.fuel - T.fuelIdlePerS * dt - T.fuelPerMetre * (p.fuelFactor ?? 1) * dist * (0.35 + 0.65 * throttle));
+  const tires = Math.max(0, s.tires - impact*dt*0.12 - T.tireWearPerSlip * Math.abs(vr) * dt);
+  const nitro = useNitro ? Math.max(0, s.nitro - T.nitroBurnPerS * dt) : Math.min(100, s.nitro + T.nitroRegenPerS * (p.chargeFactor ?? 1) * dt);
 
   return { x: s.x + vx * dt, z: s.z + vz * dt, heading: wrapAngle(heading), vx, vz, fuel, health: s.health, tires, nitro };
 }

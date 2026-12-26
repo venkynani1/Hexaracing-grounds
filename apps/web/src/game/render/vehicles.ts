@@ -255,6 +255,7 @@ export class HeroCar {
       this.wheelSpin[k] = spin;
       if (k[0] === 'R') this.rearWheels.push(steer);
     }
+    this.fitRearTrim(scene);
     const sh = contactShadow(scene, tpl.width, tpl.length);
     sh.parent = this.root;
     this.exhaust = new TransformNode('hero-exhaust', scene);
@@ -270,6 +271,71 @@ export class HeroCar {
     }
   }
 
+  // Attach the rear details to the sprung body so they move with suspension pitch and roll.
+  private fitRearTrim(scene: Scene) {
+    const z = -this.tpl.length / 2;
+    const carbon = new PBRMaterial('rear-carbon', scene);
+    carbon.albedoColor.set(0.028, 0.033, 0.048);
+    carbon.metallic = 0.48;
+    carbon.roughness = 0.3;
+    const pieces: Mesh[] = [];
+    const part = (x: number, y: number, dz: number, width: number, height: number, depth: number, tilt = 0) => {
+      const m = MeshBuilder.CreateBox('trim', {width, height, depth}, scene);
+      m.position.set(x, y, z + dz);
+      m.rotation.x = tilt;
+      pieces.push(m);
+    };
+    // Wing, uprights, centre panel, plate surround and diffuser.
+    part(0, 1.19, 0.14, 1.97, 0.042, 0.24, 0.12);
+    part(0, 0.84, 0.046, 0.87, 0.095, 0.069, 0.26);
+    part(0, 0.58, -0.004, 0.56, 0.152, 0.044);
+    part(0, 0.29, 0.04, 1.58, 0.104, 0.133);
+    for (const side of [-1, 1]) {
+      part(side * 0.48, 1.055, 0.19, 0.047, 0.26, 0.115, -0.32);
+      part(side * 0.981, 1.19, 0.14, 0.021, 0.101, 0.273, 0.12);
+      for (let i = 0; i < 3; ++i) part(side * (0.14 + 0.20 * i), 0.218, 0.05, 0.025, 0.15, 0.21, 0.26);
+    }
+    const trim = Mesh.MergeMeshes(pieces, true, true)!;
+    trim.material = carbon;
+    trim.parent = this.body;
+    trim.isPickable = false;
+    const tag = new DynamicTexture('redline-tag', {width: 512, height: 128}, scene, true);
+    const c = tag.getContext() as unknown as CanvasRenderingContext2D;
+    c.fillStyle = '#eff4fc';
+    c.fillRect(0, 0, 512, 128);
+    c.fillStyle = '#1258ad';
+    c.fillRect(0, 0, 55, 128);
+    c.fillStyle = '#10141a';
+    c.font = 'bold 83px sans-serif';
+    c.fillText('TN  REDLINE', 68, 95, 427);
+    tag.update();
+    const ink = new StandardMaterial('plate-ink', scene);
+    ink.zOffset = -2;
+    ink.diffuseTexture = tag;
+    ink.emissiveTexture = tag;
+    ink.emissiveColor.set(0.42, 0.45, 0.51);
+    ink.specularColor = Color3.Black();
+    const plate = MeshBuilder.CreatePlane('plate', {width: 0.511, height: 0.118}, scene);
+    plate.position.set(0, 0.58, z - 0.044);
+    plate.parent = this.body;
+    plate.material = ink;
+    plate.isPickable = false;
+    const led = MeshBuilder.CreateBox('tail-strip', {width: 0.84, height: 0.022, depth: 0.024}, scene);
+    led.parent = this.body;
+    led.position.set(0, 0.852, z - 0.008);
+    const red = new PBRMaterial('tail-led', scene);
+    red.emissiveColor.set(1, 0.008, 0.003);
+    red.albedoColor.set(0.12, 0.001, 0.001);
+    led.material = red;
+    this.brakeMats.push(red);
+    led.isPickable = false;
+    this.body.onDisposeObservable.addOnce(() => {
+      ink.dispose(false, true);
+      carbon.dispose();
+      red.dispose();
+    });
+  }
+
   private recolor(m: Mesh, color: Color3, cache: Map<Material, PBRMaterial>) {
     const mat = m.material;
     if (!(mat instanceof PBRMaterial) || !/^Paint/.test(mat.name)) return;
@@ -278,8 +344,8 @@ export class HeroCar {
       own = mat.clone(`hero-${mat.name}`);
       // "Paint 1" = main body colour; "Paint 2" = darker accent panels.
       own.albedoColor = /Paint 2/.test(mat.name) ? color.scale(0.18) : color;
-      own.metallic = 0.25;
-      own.roughness = 0.32;
+      own.metallic = 0.43;
+      own.roughness = 0.23;
       own.clearCoat.isEnabled = true;
       own.clearCoat.intensity = 1;
       own.clearCoat.roughness = 0.04;
@@ -320,7 +386,7 @@ export class HeroCar {
       this.body.rotation.x = this.pitch;
       this.body.rotation.z = this.roll;
     }
-    for (const m of this.brakeMats) m.emissiveIntensity = p.braking ? 6 : 1;
+    for (const m of this.brakeMats) m.emissiveIntensity = p.braking ? 10 : 1.8;
   }
 
   dispose() {

@@ -102,6 +102,26 @@ function busLivery(scene: Scene): PBRMaterial {
   return m;
 }
 
+function autoRickshaw(scene:Scene,mat:PBRMaterial){
+ const yellow:[number,number,number]=[1,.54,.015],dark:[number,number,number]=[.018,.019,.021];
+ const p:Part[]=[
+  {mesh:box(scene,1.32,.54,2.06,0,.54,-.26),color:yellow},
+  {mesh:box(scene,1.34,.16,2.24,0,1.68,-.16),color:dark},
+  {mesh:box(scene,1.32,.88,.11,0,1.18,-1.26),color:dark},
+  {mesh:box(scene,.92,.45,.56,0,.74,1),color:yellow},
+  {mesh:box(scene,1.2,.68,.05,0,1.28,.88),color:[.05,.09,.12]},
+  {mesh:box(scene,1.1,.39,.25,0,.96,-.82),color:dark},
+  {mesh:box(scene,.38,.59,.31,0,1.02,.3),color:[.28,.18,.09]},
+  {mesh:box(scene,.25,.25,.25,0,1.42,.33),color:[.23,.11,.055]},
+  {mesh:wheel(scene,.26,.16,0,1),color:dark},
+  {mesh:box(scene,.21,.2,.06,0,.74,1.28),color:[1,.94,.7]},
+  {mesh:box(scene,.49,.15,.05,0,.52,-1.32),color:yellow}
+ ];
+ for(const side of [-1,1])p.push({mesh:wheel(scene,.26,.16,.61*side,-.84),color:dark},
+  {mesh:box(scene,.07,.88,.08,.59*side,1.2,.87),color:yellow},
+  {mesh:box(scene,.13,.22,.07,.54*side,.64,-1.31),color:[.93,.035,.01]});
+ return mergeParts('traffic-auto',p,scene,mat);
+}
 function proceduralBus(scene: Scene, mat: PBRMaterial): Mesh {
   const { length: L, width: W } = TRAFFIC_TYPES.bus;
   const p: Part[] = [
@@ -116,6 +136,12 @@ function proceduralBus(scene: Scene, mat: PBRMaterial): Mesh {
     { mesh: box(scene, 0.4, 0.2, 0.06, 0.9, 0.8, -L / 2 - 0.01), color: [0.8, 0.05, 0.05] },
   ];
   for (const z of [L / 2 - 2.2, -L / 2 + 2.6]) for (const x of [-W / 2 + 0.15, W / 2 - 0.15]) p.push({ mesh: wheel(scene, 0.5, 0.3, x, z), color: [0.03, 0.03, 0.03] });
+  for(const side of [-1,1]){
+    for(let i=0;i<10;i++)p.push({mesh:box(scene,.035,1.08,.09,side*W/2,1.92,-L/2+.36+i*(L-.75)/9),color:[.56,.59,.59]});
+    p.push({mesh:box(scene,.035,.10,L-.4,side*W/2,1.22,0),color:[1,.72,.28]},
+      {mesh:box(scene,.035,.16,L-.55,side*W/2,.63,0),color:[.85,.79,.68]});
+  }
+  p.push({mesh:box(scene,.62,.2,.04,0,.81,-L/2-.01),color:[1,.66,.12]});
   return mergeParts('traffic-bus', p, scene, mat);
 }
 
@@ -129,6 +155,11 @@ function proceduralTruck(scene: Scene, mat: PBRMaterial): Mesh {
     { mesh: box(scene, W, 0.25, 0.3, 0, 0.75, L / 2 + 0.05), color: [0.2, 0.2, 0.2] },
   ];
   for (const z of [L / 2 - 1.3, -L / 2 + 2.6, -L / 2 + 1.4]) for (const x of [-W / 2 + 0.15, W / 2 - 0.15]) p.push({ mesh: wheel(scene, 0.5, 0.3, x, z), color: [0.03, 0.03, 0.03] });
+  for(const side of [-1,1]){
+    p.push({mesh:box(scene,.33,.19,.09,side*.86,1.1,-L/2),color:[.95,.04,.02]},
+      {mesh:box(scene,.14,1.9,.12,side*.89,2.35,-L/2+.06),color:[.38,.41,.45]});
+  }
+  p.push({mesh:box(scene,.64,.22,.08,0,1.08,-L/2),color:[1,.69,.095]});
   return mergeParts('traffic-truck', p, scene, mat);
 }
 
@@ -183,7 +214,7 @@ export class TrafficRenderer {
         ? mergedCar(carTpl, scene, mat, lin(c))
         : mergeParts('traffic-car', [{ mesh: box(scene, TRAFFIC_TYPES.car.width, 1.4, TRAFFIC_TYPES.car.length, 0, 0.75, 0), color: lin(c) }], scene, mat),
     );
-    this.variants = [cars, BIKE_COLOURS.map((c) => proceduralBike(scene, mat, lin(c))), [proceduralBus(scene, busMat)], [proceduralTruck(scene, mat)]];
+    this.variants = [cars, BIKE_COLOURS.map((c) => proceduralBike(scene, mat, lin(c))), [proceduralBus(scene, busMat)], [proceduralTruck(scene, mat)],[autoRickshaw(scene,mat)]];
   }
 
   update(items: { id: number; type: number; x: number; z: number; heading: number }[]) {
@@ -202,6 +233,12 @@ export class TrafficRenderer {
       inst.setEnabled(true);
     }
     for (const [id, inst] of this.pool) if (!seen.has(id)) inst.setEnabled(false);
+  }
+
+  dispose() {
+    for (const vehicle of this.pool.values()) vehicle.dispose();
+    this.pool.clear();
+    for (const mesh of this.templateMeshes) mesh.dispose();
   }
 
   get templateMeshes() {
