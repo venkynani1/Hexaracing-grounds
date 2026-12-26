@@ -2,6 +2,25 @@
 
 Update this at the end of every session: what runs, what's tested, what's next, open risks.
 
+## 2026-12-26 — Realism, stage 6: speed, engine sound, cameras, role links
+
+- Low preset is faster with the same look: surfaces drop their relief textures, the unlit headlamp is off by day, and large
+  surfaces draw last. Side by side in the software renderer, median FPS stage 5 → now: low 21 → 26. NOT run on a real phone.
+- Sound: starter and first catch, uneven idle, load, lift-off pops, turbo whistle and vent, supercharger whine. Each of the
+  four cars has its own firing orders. The three nearest vehicles are heard passing (level, side, Doppler from their real
+  movement). All synthesised. Levels and pitch were measured in a browser; nobody has listened to it yet.
+- Cockpit view: the licensed model's own cabin (its driver sits in the middle), turning wheel, live dials, one centre and two
+  door mirrors showing what is really behind. It costs an extra pass: low 26 → 18 FPS in the software renderer. The low
+  preset downloads the detailed car (2 MB) the first time this view is opened.
+- Cinematic view (kerb, tracking, wheel, crane, helicopter) and a 12 s replay, offered only at a standstill; it ends when the
+  car moves and never affects the race.
+- Engineer's workshop: tyre pressure, gearing, suspension, three choices each. Every setting is a trade (tested); see `SETUP`.
+- Captain: roads that are slow right now (from the traffic itself, same report for all squads), rain forecast 4 min ahead,
+  and a Safe route around queues, broken road and flooding. The Racer's arrow follows the same data. When rain starts the crew
+  gets a prompt linking the four roles. The Deceiver's asked-for tools (scan, decoy, shield) already existed.
+- Verified: 255/255 unit and integration tests, 4/4 timing benchmarks, 11/11 Playwright, typecheck, build.
+- Not done: tyre temperature, lighting and rain stages (waiting for the phone check), visible damage.
+
 ## 2026-12-26 — Realism, stage 5: Chennai streets
 
 - On the same building plots as before (server collision unchanged): shopfronts with Tamil and English boards, shutters,

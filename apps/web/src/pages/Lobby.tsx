@@ -146,7 +146,7 @@ export function Lobby() {
     return (
       <Suspense fallback={<main className="page narrow"><Brand small /><p className="muted">Loading the world…</p></main>}>
         {deck}
-        <RacerView course={crew?.course} teamId={roster.teamId} squadName={roster.name} seed={world.seed} clock={live} offset={offset} send={send} subscribe={subscribe} squad={squad} map={worldMap} world={worldState} token={session.sessionToken} />
+        <RacerView course={crew?.course} roads={crew?.roads} teamId={roster.teamId} squadName={roster.name} seed={world.seed} clock={live} offset={offset} send={send} subscribe={subscribe} squad={squad} map={worldMap} world={worldState} token={session.sessionToken} />
       </Suspense>
     );
   }

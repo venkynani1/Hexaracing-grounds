@@ -31,6 +31,9 @@ export interface Closure {
   untilMs: number;
 }
 
+/** The monsoon ends for everyone at this time. */
+export const MONSOON_END_MS = 45 * MIN;
+
 export interface WorldState {
   /** Monotonic revision: every client sees the same sequence. */
   rev: number;

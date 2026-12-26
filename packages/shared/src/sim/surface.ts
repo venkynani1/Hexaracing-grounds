@@ -33,6 +33,6 @@ export function surface(net: RoadNetwork, x: number, z: number, rain: boolean): 
     co = Math.cos(f.angle),
     si = Math.sin(f.angle);
   if (Math.abs(dx * co - dz * si) > f.width / 2 || Math.abs(dx * si + dz * co) > f.depth / 2) return env;
-  if (f.kind === 'water') return { gripMul: 0.58, dragMul: 6 };
+  if (f.kind === 'water') return { gripMul: 0.58, dragMul: 6, wet: true };
   return { ...env, dragMul: 4, bump: f.kind === 'patch' ? 0.7 : 1 };
 }

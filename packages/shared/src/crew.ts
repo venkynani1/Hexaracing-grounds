@@ -11,7 +11,64 @@ export const MODES = {
 } as const;
 export type Mode = keyof typeof MODES;
 export type Tune = Mode | 'Limited';
-export function tune(p: VehicleParams, mode: Tune = 'Road'): VehicleParams {
+
+/**
+ * The Engineer's workshop settings: three choices each, and every gain costs something elsewhere, so no combination is
+ * simply better. Factors multiply the car's own figures. `wet` counts on wet road only, `bump` is how hard a breaker or
+ * a broken patch slows the car.
+ */
+export const SETUP = {
+  tyres: [
+    { name: '26 psi', note: 'More grip in the dry, floats on water, uses more fuel', side: 1.03, wet: 0.91, fuel: 1.04 },
+    { name: '32 psi', note: 'Standard pressure' },
+    { name: '38 psi', note: 'Cuts through standing water, less grip in the dry', side: 0.97, wet: 1.09, fuel: 0.97 },
+  ],
+  gears: [
+    { name: 'Short', note: 'Gains speed faster on the open road, more gear changes in town', drive: 1.08, fuel: 1.03 },
+    { name: 'Standard', note: 'Standard final drive' },
+    { name: 'Tall', note: 'Cleaner away from a stop and saves fuel, slower on the open road', drive: 0.92, fuel: 0.97 },
+  ],
+  ride: [
+    { name: 'Soft', note: 'Rides breakers and broken road, leans more in corners', side: 0.985, bump: 0.55, cg: 1.08 },
+    { name: 'Standard', note: 'Standard springs' },
+    { name: 'Firm', note: 'Sharper in corners, breakers hit hard', side: 1.015, bump: 1.4, cg: 0.93 },
+  ],
+} as const satisfies Record<string, readonly SetupChoice[]>;
+interface SetupChoice {
+  name: string;
+  note: string;
+  side?: number;
+  wet?: number;
+  fuel?: number;
+  drive?: number;
+  bump?: number;
+  cg?: number;
+}
+export type SetupPart = keyof typeof SETUP;
+export const SETUP_PARTS = Object.keys(SETUP) as SetupPart[];
+/** One digit per part, in the order of SETUP_PARTS. */
+export const STANDARD_SETUP = '111';
+/** Fitting a part takes this long before the next one can be changed. */
+export const SETUP_LOCK_MS = 15_000;
+export const validSetup = (s: unknown): s is string => typeof s === 'string' && /^[012]{3}$/.test(s);
+
+function fit(p: VehicleParams, setup: string): VehicleParams {
+  if (setup === STANDARD_SETUP || !validSetup(setup)) return p;
+  const q = { ...p };
+  SETUP_PARTS.forEach((part, i) => {
+    const c: SetupChoice = SETUP[part][Number(setup[i])]!;
+    q.latLimit *= c.side ?? 1;
+    q.wetGrip = (q.wetGrip ?? 1) * (c.wet ?? 1);
+    q.fuelFactor = (q.fuelFactor ?? 1) * (c.fuel ?? 1);
+    q.finalDrive = (q.finalDrive ?? 1) * (c.drive ?? 1);
+    q.bumpFactor = (q.bumpFactor ?? 1) * (c.bump ?? 1);
+    q.cg *= c.cg ?? 1;
+  });
+  return q;
+}
+
+export function tune(car: VehicleParams, mode: Tune = 'Road', setup = STANDARD_SETUP): VehicleParams {
+  const p = fit(car, setup);
   if (mode === 'Road') return p;
   const m = mode === 'Limited' ? { ...MODES.Chill, accel: 0.68 } : MODES[mode];
   return {
@@ -20,7 +77,7 @@ export function tune(p: VehicleParams, mode: Tune = 'Road'): VehicleParams {
     traction: (p.traction ?? 1) * Math.max(1, m.accel),
     grip: p.grip * m.grip,
     latLimit: p.latLimit * m.grip,
-    fuelFactor: m.fuel,
+    fuelFactor: m.fuel * (p.fuelFactor ?? 1),
     chargeFactor: m.regen,
   };
 }
@@ -48,10 +105,11 @@ export const OPS = [
 export const ITEMS = Object.keys(STORE) as (keyof typeof STORE)[];
 export const MODE_LIST = Object.keys(MODES) as Mode[];
 export type Order = {
-  kind: 'mode' | 'call' | 'buy' | 'repair' | 'spoof' | 'scan' | 'shield' | 'resolve' | 'answer' | 'route' | 'relay';
+  kind: 'mode' | 'setup' | 'call' | 'buy' | 'repair' | 'spoof' | 'scan' | 'shield' | 'resolve' | 'answer' | 'route' | 'relay';
   value: string;
   round?: number;
 };
+export type RoadReport = { rev: number; slow: [edge: number, share: number][] };
 export type VoicePacket = { to: Role | 'all'; kind: 'join' | 'leave' | 'offer' | 'answer' | 'ice'; body: string };
 export type CrewView = {
   heat: number;
@@ -69,7 +127,15 @@ export type CrewView = {
   call: string;
   note: string;
   broadcast: string;
-  course: 'Quick' | 'Short' | 'Station';
+  course: 'Quick' | 'Short' | 'Safe' | 'Station';
+  /** workshop settings, one digit per part of SETUP */
+  setup: string;
+  /** seconds until the next part can be fitted */
+  fitting: number;
+  /** Racer and Captain: slow roads right now, as [edge, share of the usual speed]; `rev` changes when the list does */
+  roads?: RoadReport;
+  /** Captain: rain now, and in how many seconds that changes (null: not in the forecast) */
+  weather?: { rain: boolean; changesIn: number | null };
   task: {
     id: number;
     left: number;

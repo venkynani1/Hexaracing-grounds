@@ -14,6 +14,7 @@ import {
   Predictor,
   ProceduralBuildings,
   forwardSpeed,
+  type VehicleCode,
   formatClock,
   generateBuildings,
   type WorldMap,
@@ -39,6 +40,8 @@ export type WorldFeed = Snapshot | MapMessage;
 export interface RacerViewProps {
   teamId: string;
   course?:import('@redline/shared').CrewView['course'];
+  /** live queues, so that the arrow follows the same route as the Captain's map */
+  roads?:import('@redline/shared').RoadReport;
   squadName: string;
   seed: string;
   clock: ClockState | null;
@@ -98,6 +101,9 @@ export default function RacerView(props: RacerViewProps) {
   const gameRef = useRef<GameScene | null>(null);
   const [hud, setHud] = useState<Hud | null>(null);
   const [cam, setCam] = useState<CameraMode>('chase');
+  const [replaying, setReplaying] = useState(false);
+  const camRef = useRef(cam);
+  camRef.current = cam;
   const [quality, setQuality] = useState<Quality>(() => (localStorageGet('redline.quality') as Quality) || autoQuality());
   const [error, setError] = useState('');
   const mapRef = useRef<HTMLCanvasElement>(null);
@@ -136,6 +142,7 @@ export default function RacerView(props: RacerViewProps) {
       return;
     }
     gameRef.current = game;
+    game.onReplay = setReplaying;
     game.setMyCar(props.teamId);
     // Same static obstacles as the server so prediction matches (procedural cells on real maps).
     const ex = stationExclusions(map);
@@ -206,7 +213,7 @@ export default function RacerView(props: RacerViewProps) {
         const st = pose.state;
         const fwd = forwardSpeed(st);
         const lat = st.vx * Math.cos(st.heading) - st.vz * Math.sin(st.heading);
-        sound.current = { speed: Math.abs(fwd), throttle: live ? lastInput.throttle : 0, slip: Math.abs(lat) + (lastInput.handbrake && fwd > 5 ? 3 : 0), nitro: lastInput.nitro && st.nitro > 0, rain: predictor.rain, ...gearboxSound(st, fwd, live ? lastInput.throttle : 0), siren: sound.current.siren };
+        sound.current = { speed: Math.abs(fwd), throttle: live ? lastInput.throttle : 0, slip: Math.abs(lat) + (lastInput.handbrake && fwd > 5 ? 3 : 0), nitro: lastInput.nitro && st.nitro > 0, rain: predictor.rain, ...gearboxSound(st, fwd, live ? lastInput.throttle : 0), siren: sound.current.siren, car: (lastMe?.vc as VehicleCode | undefined) ?? 'vortex_gt', inside: camRef.current === 'cockpit', at: { x: pose.x, z: pose.z, heading: pose.heading }, around: sound.current.around };
         game.updateMe({
           x: pose.x,
           z: pose.z,
@@ -217,6 +224,9 @@ export default function RacerView(props: RacerViewProps) {
           speed: fwd,
           nitro: lastInput.nitro && st.nitro > 0,
           slip: Math.abs(lat) + (lastInput.handbrake && fwd > 5 ? 3 : 0),
+          rpm: sound.current.rpm,
+          gear: drivetrain(st, fwd).gear,
+          fuel: st.fuel,
         });
         game.updateCamera({ ...pose, nitro: lastInput.nitro && st.nitro > 0 }, Math.abs(forwardSpeed(pose.state)), frameDt);
       }
@@ -248,6 +258,7 @@ export default function RacerView(props: RacerViewProps) {
       }
       const around = traffic.sample(serverNow);
       game.updateTraffic(around);
+      sound.current.around = around;
       if (pose) sound.current.siren = sirenLevel(around, pose.x, pose.z);
       game.updateSignals(lastSnap.simMs + (live ? now - lastSnap.at : 0));
       game.setClosures(propsRef.current.world?.closures ?? []);
@@ -286,7 +297,7 @@ export default function RacerView(props: RacerViewProps) {
             const course = lastMe?.cs ? map.courses[lastMe.cs] : undefined;
             const cp = course?.checkpoints[lastMe?.cp ?? 0];
             if (!course || !cp) return { cpIndex: lastMe?.cp ?? 0, cpTotal: course?.checkpoints.length ?? 0, cpAngle: null, cpDist: 0 };
-            const nav=plan({...lastMe!,x:pose.x,z:pose.z,h:pose.heading},propsRef.current.course??'Quick',propsRef.current.world);
+            const nav=plan({...lastMe!,x:pose.x,z:pose.z,h:pose.heading},propsRef.current.course??'Quick',propsRef.current.world,propsRef.current.roads);
             return {
               turn:nav?nav.cue+' · '+nav.label+' · '+nav.metres+' m':undefined,
               cpIndex: lastMe!.cp,
@@ -376,7 +387,8 @@ export default function RacerView(props: RacerViewProps) {
           {hud?.fps ?? 0} fps
         </span>
       </div>
-      <DriveKit sound={sound} health={hud?.health??100} hood={cam==='hood'} rain={!!props.world?.rain} aid={aid} active={clock?.status==='LIVE'}/>
+      <DriveKit sound={sound} health={hud?.health??100} glass={cam==='hood'||cam==='cockpit'} rain={!!props.world?.rain} aid={aid} active={clock?.status==='LIVE'} replay={(hud?.speed??0)<4?()=>gameRef.current?.playReplay():undefined}/>
+      {replaying&&<div className="rh-replay">Replay</div>}
       <MiniMap canvasRef={mapRef} />
       {ann && <Announce id={`${ann.atMs}`} text={ann.text} expired={elapsed - ann.atMs > 12_000 || elapsed < ann.atMs - 1000} />}
       <Toasts>

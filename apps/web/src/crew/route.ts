@@ -1,7 +1,11 @@
-import { deEnds, nearestEdge, wrapAngle, type WorldMap, type WorldState, type CrewView } from '@redline/shared';
+import { deEnds, feature, nearestEdge, wrapAngle, type WorldMap, type WorldState, type CrewView, type RoadReport } from '@redline/shared';
 type Point = { x: number; z: number };
 export type CarPos = Point & { h: number; cs: string; cp: number };
 const dist = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.z - b.z);
+/** Seconds a hazard is worth avoiding when the Captain asks for the safest road. */
+const HAZARD = { water: 45, hump: 6, patch: 9 };
+/** What drivers really manage in heavy rain, against the limit. */
+const RAIN_PACE = 0.82;
 // Reverse, multi-source Dijkstra. Cache a tree per destination, weather revision and preference.
 // Cost to either end of an edge includes travel along the edge. Never route backwards on a one-way.
 export function routePlanner(map: WorldMap) {
@@ -9,11 +13,23 @@ export function routePlanner(map: WorldMap) {
   const incoming = net.nodes.map(() => [] as number[]);
   for (const row of net.out) for (const de of row) incoming[deEnds(net, de).to.id]!.push(de);
   const trees = new Map<string, ReturnType<typeof tree>>();
-  function tree(goal: Point, short: boolean, ws?: WorldState | null) {
+  function tree(goal: Point, mode: CrewView['course'], ws?: WorldState | null, traffic?: RoadReport) {
     const blocked = new Set(ws?.closures.flatMap((x) => x.edges));
     const slow = new Map<number, number>();
     for (const x of ws?.slowRoads ?? []) for (const e of x.edges) slow.set(e, x.mul);
-    const cost = (id: number) => (short ? 1 : 1 / (net.edges[id]!.speedLimit * (slow.get(id) ?? 1)));
+    for (const [e, share] of traffic?.slow ?? []) slow.set(e, (slow.get(e) ?? 1) * share);
+    const pace = ws?.rain ? RAIN_PACE : 1;
+    const hazards = (id: number) => {
+      const kind = feature(net, id)?.kind;
+      return kind && (kind !== 'water' || ws?.rain) ? HAZARD[kind as keyof typeof HAZARD] / net.edges[id]!.length : 0;
+    };
+    // Seconds per metre, except for the shortest road. The safe one counts queues twice and adds what lies on the road.
+    const cost = (id: number) => {
+      if (mode === 'Short') return 1;
+      const share = slow.get(id) ?? 1;
+      const time = 1 / (net.edges[id]!.speedLimit * share * pace);
+      return mode === 'Safe' ? time / share + hazards(id) : time;
+    };
     const scores = new Float64Array(net.nodes.length).fill(Infinity);
     const next = new Int32Array(net.nodes.length).fill(-1);
     const heap: { n: number; v: number }[] = [];
@@ -56,23 +72,29 @@ export function routePlanner(map: WorldMap) {
         if (!blocked.has(id)) push(deEnds(net, de).from.id, v + net.edges[id]!.length * cost(id), de);
       }
     }
-    return { scores, next, cost, edge, blocked, slow };
+    return { scores, next, cost, edge, blocked, slow, pace };
   }
-  return (car: CarPos, mode: CrewView['course'], ws?: WorldState | null) => {
+  return (car: CarPos, mode: CrewView['course'], ws?: WorldState | null, traffic?: RoadReport) => {
     const station = mode === 'Station' ? [...map.stations].sort((a, b) => dist(car, a) - dist(car, b))[0] : null;
     const cp = map.courses[car.cs]?.checkpoints[car.cp];
     const goal = station ?? cp ?? map.destination;
     const label =
       station?.name ?? (cp ? 'Checkpoint ' + (car.cp + 1) + '/' + map.courses[car.cs]!.checkpoints.length : 'Gate');
-    const key = [mode, goal.x, goal.z, ws?.rev].join('/');
+    const key = [mode, goal.x, goal.z, ws?.rev, traffic?.rev].join('/');
     if (!trees.has(key)) {
-      if (trees.size >= 5) trees.delete(trees.keys().next().value!);
-      trees.set(key, tree(goal, mode === 'Short', ws));
+      if (trees.size >= 6) trees.delete(trees.keys().next().value!);
+      trees.set(key, tree(goal, mode, ws, traffic));
     }
-    const { scores, next, cost, edge, blocked, slow } = trees.get(key)!;
+    const { scores, next, cost, edge, blocked, slow, pace } = trees.get(key)!;
     const near = nearestEdge(net, car.x, car.z),
       e = net.edges[near.edge];
     if (!e || blocked.has(e.id)) return null;
+    let queues = 0,
+      water = 0;
+    const note = (id: number) => {
+      if ((slow.get(id) ?? 1) < 0.55) queues++;
+      if (ws?.rain && feature(net, id)?.kind === 'water') water++;
+    };
     const points: Point[] = [car],
       limits: number[] = [];
     let n = e.b;
@@ -87,6 +109,7 @@ export function routePlanner(map: WorldMap) {
           id = de >> 1;
         n = deEnds(net, de).to.id;
         points.push(net.nodes[n]!);
+        note(id);
         limits.push(net.edges[id]!.speedLimit * (slow.get(id) ?? 1));
       }
     }
@@ -111,12 +134,14 @@ export function routePlanner(map: WorldMap) {
       }
       if (length > 4) heading = h;
       metres += length;
-      seconds += length / limits[i - 1]!;
+      seconds += length / (limits[i - 1]! * pace);
     }
     return {
       points,
       label,
       metres: Math.round(metres),
+      queues,
+      water,
       minutes: Math.max(1, Math.ceil(seconds / 60)),
       fuel: Math.ceil(metres * 0.003),
       cue: turn ? turn + (at < 18 ? ' now' : ' in ' + Math.round(at) + ' m') : 'Straight',

@@ -38,22 +38,26 @@ export function assist(i: VehicleInput, s: VehicleState, net: RoadNetwork, ms: n
 }
 export function DriveKit({
   rain,
-  hood,
+  glass,
   health,
   aid,
   night,
   toggleNight,
+  replay,
   active = true,
   sound: live,
 }: {
   /** What the car is doing right now, written every frame by the render loop. */
   sound: MutableRefObject<DriveSound>;
   rain: boolean;
-  hood: boolean;
+  /** looking through or just over the windscreen */
+  glass: boolean;
   health: number;
   aid: MutableRefObject<boolean>;
   night?: boolean;
   toggleNight?: () => void;
+  /** shows the last few seconds again; only offered while the car stands still */
+  replay?: () => void;
   active?: boolean;
 }) {
   const [sound, setSound] = useState(false),
@@ -96,8 +100,8 @@ export function DriveKit({
   }, [health]);
   return (
     <>
-      <div ref={layer} className={'windshield ' + (rain && hood ? 'wet ' : '') + (wipe ? 'wiping' : '')}>
-        {rain && hood && wipe && <i />}
+      <div ref={layer} className={'windshield ' + (rain && glass ? 'wet ' : '') + (wipe ? 'wiping' : '')}>
+        {rain && glass && wipe && <i />}
       </div>
       <details className="drive-kit">
         <summary>Drive</summary>
@@ -114,7 +118,12 @@ export function DriveKit({
           Steering + brake {help ? 'on' : 'off'}
         </button>
         {toggleNight && <button onClick={toggleNight}>{night ? 'Daylight' : 'Night'}</button>}
-        {rain && hood && <button onClick={() => setWipe(!wipe)}>Wipers {wipe ? 'on' : 'off'}</button>}
+        {rain && glass && <button onClick={() => setWipe(!wipe)}>Wipers {wipe ? 'on' : 'off'}</button>}
+        {replay && (
+          <button onClick={replay} data-testid="btn-replay">
+            Replay
+          </button>
+        )}
         <a href="/">Home</a>
       </details>
     </>

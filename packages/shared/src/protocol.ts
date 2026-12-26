@@ -116,6 +116,8 @@ export type ClientMessage =
 /** Full state of a squad car (own car / role telemetry). Positions rounded to 1 cm. */
 export interface NetCar {
   tune?: import('./crew').Tune;
+  /** workshop settings when not standard (`crew.ts` SETUP) */
+  su?: string;
   /** Compact car id (1..30), stable for the event. */
   cid: number;
   id: string;

@@ -5,6 +5,14 @@ import {
   STORE,
   OPS,
   ROLES,
+  BEATS,
+  MONSOON_END_MS,
+  SETUP,
+  SETUP_LOCK_MS,
+  SETUP_PARTS,
+  STANDARD_SETUP,
+  type RoadReport,
+  type SetupPart,
   createRng,
   type Order,
   type Mode,
@@ -17,6 +25,9 @@ import type { SquadService } from '../squad/SquadService';
 const start = 180000,
   end = 3000000,
   period = 90000;
+/** The Captain's weather desk sees rain coming this long before it falls. */
+const FORECAST_MS = 4 * 60000;
+const monsoon = BEATS.find((b) => b.id === 'MONSOON_PROTOCOL')!.atMs;
 const clamp = (x: number, max = 100) => Math.max(0, Math.min(max, x));
 type Packet = { text: string; check: string; fake: boolean; expires: number; from: string };
 function fresh() {
@@ -28,6 +39,8 @@ function fresh() {
     course: 'Quick' as CrewView['course'],
     shield: 0,
     lock: 0,
+    setup: STANDARD_SETUP,
+    fitUntil: 0,
     fix: 0,
     scan: 0,
     spoof: 0,
@@ -90,6 +103,9 @@ export class Crew {
   states = new Map<string, State>();
   broadcast = '';
   broadcastUntil = 0;
+  private roads: RoadReport = { rev: 0, slow: [] };
+  private surveyAt = 0;
+  private wet = false;
   constructor(
     private sim: WorldSim,
     private squad: SquadService,
@@ -105,13 +121,15 @@ export class Crew {
     return { teams: [...this.states], broadcast: this.broadcast, until: this.broadcastUntil };
   }
   restore(data: ReturnType<Crew['snapshot']>) {
-    this.states = new Map(data.teams);
+    // A snapshot from before a setting existed starts with that setting's standard.
+    this.states = new Map(data.teams.map(([id, s]) => [id, { ...fresh(), ...s }]));
     this.broadcast = data.broadcast;
     this.broadcastUntil = data.until;
     for (const car of this.sim.cars.values()) this.apply(car, this.get(car.teamId));
   }
   private apply(c: SimCar, s: State) {
     c.tune = s.limited ? 'Limited' : s.mode;
+    c.setup = s.setup;
   }
   private note(s: State, t: number, text: string) {
     s.note = text;
@@ -162,13 +180,35 @@ export class Crew {
       from,
     };
   }
+  /** Which roads are moving slower than they should, from the traffic itself. The same report for every squad. */
+  private survey(t: number) {
+    if (t < this.surveyAt && t > this.surveyAt - 10000) return;
+    this.surveyAt = t + 10000;
+    const seen = new Map<number, { n: number; v: number }>();
+    for (const a of this.sim.traffic.agents) {
+      if (a.conn) continue;
+      const e = seen.get(a.de >> 1) ?? { n: 0, v: 0 };
+      e.n++;
+      e.v += a.speed;
+      seen.set(a.de >> 1, e);
+    }
+    const slow: RoadReport['slow'] = [];
+    for (const [id, { n, v }] of seen) {
+      const share = v / n / this.sim.net.edges[id]!.speedLimit;
+      if (n >= 3 && share < 0.55) slow.push([id, Math.round(Math.max(0.12, share) * 100) / 100]);
+    }
+    slow.sort((a, b) => a[1] - b[1]);
+    this.roads = { rev: Math.floor(t / 10000), slow: slow.slice(0, 80) };
+  }
   // One second of sim time at a time. Pauses and clock jumps never grant distance.
   step(t: number) {
+    this.survey(t);
     for (const c of this.sim.cars.values()) {
       const s = this.get(c.teamId);
       this.round(s, t);
       if (t >= end) {
         c.tune = 'Road';
+        c.setup = s.setup = STANDARD_SETUP;
         s.mode = 'Road';
         s.limited = false;
         s.packet = null;
@@ -218,6 +258,14 @@ export class Crew {
         s.nextPacket = t + 42000;
       }
     }
+    // last, so that nothing routine hides it
+    if (this.sim.rain !== this.wet) {
+      this.wet = this.sim.rain;
+      const text = this.wet
+        ? 'Heavy rain · Captain: Safe route · Engineer: Wet mode, 38 psi · Racer: brake early'
+        : 'Rain has stopped · roads are drying';
+      for (const c of this.sim.cars.values()) this.note(this.get(c.teamId), t, text);
+    }
   }
   act(team: string, role: Role, o: Order, t: number): string {
     const c = this.sim.cars.get(team);
@@ -239,6 +287,18 @@ export class Crew {
       this.apply(c, s);
       return '';
     }
+    if (role === 'ENGINEER' && o.kind === 'setup') {
+      const [part, pick] = v.split(':') as [SetupPart, string];
+      const i = SETUP_PARTS.indexOf(part);
+      if (i < 0 || !/^[012]$/.test(pick ?? '')) return 'Invalid crew command';
+      if (s.fitUntil > t) return 'Still fitting the last part';
+      if (s.setup[i] === pick) return '';
+      s.setup = s.setup.slice(0, i) + pick + s.setup.slice(i + 1);
+      s.fitUntil = t + SETUP_LOCK_MS;
+      this.apply(c, s);
+      this.note(s, t, 'Workshop · ' + part + ' ' + SETUP[part][Number(pick)]!.name);
+      return '';
+    }
     if (role === 'ENGINEER' && o.kind === 'repair') {
       if (s.fix > t || s.battery < 30 || c.state.health >= 100) return 'Needs damage and 30 charge';
       c.state.health = clamp(c.state.health + 10);
@@ -247,7 +307,7 @@ export class Crew {
       this.note(s, t, 'Field repair · +10 health');
       return '';
     }
-    if (role === 'CAPTAIN' && o.kind === 'route' && ['Quick', 'Short', 'Station'].includes(v)) {
+    if (role === 'CAPTAIN' && o.kind === 'route' && ['Quick', 'Short', 'Safe', 'Station'].includes(v)) {
       s.course = v as CrewView['course'];
       s.call = 'CAPTAIN · ' + v + ' route';
       s.callUntil = t + 6500;
@@ -365,6 +425,11 @@ export class Crew {
     this.mark(c, s, role, t);
     return '';
   }
+  private forecast(t: number) {
+    const secs = (at: number) => Math.max(0, Math.ceil((at - t) / 1000));
+    if (this.sim.rain) return { rain: true, changesIn: t < MONSOON_END_MS ? secs(MONSOON_END_MS) : null };
+    return { rain: false, changesIn: t < monsoon && t >= monsoon - FORECAST_MS ? secs(monsoon) : null };
+  }
   view(c: SimCar, r: Role, t: number): CrewView {
     const s = this.get(c.teamId),
       left = (until: number) => Math.max(0, Math.ceil((until - t) / 1000));
@@ -397,6 +462,10 @@ export class Crew {
       mode: s.mode,
       limited: s.limited,
       course: s.course,
+      setup: s.setup,
+      fitting: left(s.fitUntil),
+      ...(cap || r === 'RACER' ? { roads: this.roads } : {}),
+      ...(cap ? { weather: this.forecast(t) } : {}),
       credits: this.squad.credits(c.teamId),
       purchased: s.purchased,
       shield: left(s.shield),

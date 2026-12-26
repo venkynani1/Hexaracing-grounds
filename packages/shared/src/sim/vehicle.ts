@@ -16,6 +16,10 @@ export interface VehicleParams {
   traction?: number;
   fuelFactor?: number;
   chargeFactor?: number;
+  /** Workshop settings (`crew.ts` SETUP), all 1 when absent: grip on wet road, final drive, how hard bumps slow the car. */
+  wetGrip?: number;
+  finalDrive?: number;
+  bumpFactor?: number;
   code: VehicleCode;
   name: string;
   /** Top speed on dry road, m/s. Identical for all cars: they differ in feel, not ceiling (DESIGN §8). */
@@ -82,6 +86,8 @@ export interface VehicleInput {
 
 export interface DriveEnv {
   bump?:number;
+  /** water on the road */
+  wet?: boolean;
   /** Surface × weather grip multiplier (road 1.0, off-road 0.6; rain ×0.8). */
   gripMul: number;
   /** Extra rolling drag off-road. */
@@ -214,27 +220,28 @@ export function stepVehicle(s: VehicleState, input: VehicleInput, p: VehiclePara
   let { x, z } = s;
 
   const healthFactor = s.health < 30 ? 0.75 : 1;
-  const grip = env.gripMul * (0.7 + 0.3 * (s.tires / 100));
+  const grip = env.gripMul * (env.wet ? (p.wetGrip ?? 1) : 1) * (0.7 + 0.3 * (s.tires / 100));
   const { steer, brake, handbrake } = input;
   let throttle = input.throttle;
   if (s.fuel <= 0) throttle = Math.min(throttle, T.limpThrottle);
   const useNitro = input.nitro && s.nitro > 0 && throttle > 0.1 && vf > 1;
   const vmax = p.maxSpeed * healthFactor * (useNitro ? T.nitroSpeedMul : 1);
-  const impact = Math.max(0, Math.abs(vf) - 10) * (env.bump ?? 0);
+  const impact = Math.max(0, Math.abs(vf) - 10) * (env.bump ?? 0) * (p.bumpFactor ?? 1);
 
   // Gearbox
+  const geared = p.finalDrive ?? 1;
   let gear = s.gear ?? 1;
   let shift = Math.max(0, (s.shift ?? 0) - dt);
   if (shift === 0) {
-    const next = pickGear(Math.max(0, vf), gear, throttle);
+    const next = pickGear(Math.max(0, vf) * geared, gear, throttle);
     if (next !== gear) {
       gear = next;
       // Pulling away in first is not a gear change.
       shift = vf > 2 ? ENGINE.shiftS : 0;
     }
   }
-  const pull = shift > 0 ? 0 : p.engineAccel * GEAR_RATIOS[gear - 1]! * throttle * torqueAt(p, engineRpm(vf, gear, throttle));
-  const engineBrake = throttle === 0 && vf > 3 ? 1.1 * GEAR_RATIOS[gear - 1]! : 0;
+  const pull = shift > 0 ? 0 : p.engineAccel * geared * GEAR_RATIOS[gear - 1]! * throttle * torqueAt(p, engineRpm(vf * geared, gear, throttle));
+  const engineBrake = throttle === 0 && vf > 3 ? 1.1 * geared * GEAR_RATIOS[gear - 1]! : 0;
 
   // Axles
   const a = T.wheelbase * (1 - p.front);
@@ -367,5 +374,5 @@ export function applyImpact(s: VehicleState, impactSpeed: number, p: VehiclePara
 
 export function driveEnv(onRoad: boolean, rain: boolean): DriveEnv {
   const T = VEHICLE_TUNING;
-  return { gripMul: (onRoad ? 1 : T.offroadGrip) * (rain ? T.rainGrip : 1), dragMul: onRoad ? 1 : T.offroadDrag };
+  return { gripMul: (onRoad ? 1 : T.offroadGrip) * (rain ? T.rainGrip : 1), dragMul: onRoad ? 1 : T.offroadDrag, ...(rain ? { wet: true } : {}) };
 }

@@ -57,13 +57,16 @@ import { createSky, createWorldMaterials, type WorldMaterials } from './render/m
 import { TrafficRenderer, type TrafficItem } from './render/traffic';
 import { CarFleet, HeroCar, buildCarTemplate, type CarPose, type CarTemplate } from './render/vehicles';
 import { StreetBuilder } from './render/street/build';
+import { Cockpit, EYE } from './render/cockpit';
+import { FilmCrew } from './render/cinema';
+import { Replay, type Frame, type Rival } from './render/replay';
 import { People } from './render/street/people';
 import { CELL, WorldBuilder, Y, type CellContent } from './render/world';
 
 export type { CarPose } from './render/vehicles';
 export type Quality = 'low' | 'medium' | 'high' | 'ultra';
-export type CameraMode = 'chase' | 'far' | 'hood' | 'bumper' | 'top' | 'rear';
-export const CAMERA_MODES: CameraMode[] = ['chase', 'far', 'hood', 'bumper', 'top', 'rear'];
+export type CameraMode = 'chase' | 'far' | 'cockpit' | 'cinematic' | 'hood' | 'bumper' | 'top' | 'rear';
+export const CAMERA_MODES: CameraMode[] = ['chase', 'far', 'cockpit', 'hood', 'bumper', 'cinematic', 'top', 'rear'];
 /** Views that follow behind the car, and views fixed to its body. */
 const BEHIND = new Set<CameraMode>(['chase', 'far']);
 const ON_CAR = new Set<CameraMode>(['hood', 'bumper']);
@@ -126,6 +129,15 @@ export class GameScene {
   private camMode: CameraMode = 'chase';
   private camPos = new Vector3(0, 30, -30);
   private readonly chase = new ChaseRig();
+  private readonly crew = new FilmCrew();
+  private cockpit: Cockpit | null = null;
+  private cabinLoading = false;
+  private readonly replay = new Replay();
+  private replayAt = -1;
+  private film: Omit<Frame, 't'> | null = null;
+  private rivals: Rival[] = [];
+  private me: CarPose | null = null;
+  onReplay: ((on: boolean) => void) | null = null;
   private quality: Quality;
   private scale: number;
   private fpsWindow: number[] = [];
@@ -198,7 +210,7 @@ export class GameScene {
 
     this.sky=createSky(scene, PRESETS[quality].envSize).dome.material as StandardMaterial;
     this.beam=new SpotLight('headlamps',new Vector3(0,1,0),new Vector3(0,-.1,1),1.06,3,scene);
-    this.beam.range=74;this.beam.intensity=0;this.beam.diffuse=new Color3(1,.96,.84);
+    this.beam.range=74;this.beam.intensity=0;this.beam.setEnabled(false);this.beam.diffuse=new Color3(1,.96,.84);
     if (ablate.noIBL) scene.environmentTexture = null;
     this.mats = createWorldMaterials(scene);
     const windows=new DynamicTexture('night-windows',{width:512,height:512},scene,true);
@@ -228,6 +240,9 @@ export class GameScene {
     g.receiveShadows = true;
     g.isPickable = false;
     this.ground = g;
+    // Large surfaces that mostly end up hidden go last, so the depth test throws those pixels away before they are shaded.
+    const last = (m: AbstractMesh) => (m.name === 'sky' ? 3 : m === g ? 2 : m.name.startsWith('road-') ? 1 : 0);
+    scene.setRenderingOrder(0, (a, b) => last(a.getMesh()) - last(b.getMesh()) || (a.getMaterial()?.uniqueId ?? 0) - (b.getMaterial()?.uniqueId ?? 0));
 
     const procedural = map.id === 'test' ? null : new ProceduralBuildings(net, seed, stationExclusions(map));
     this.procedural = procedural;
@@ -314,6 +329,7 @@ export class GameScene {
 
   private applyQuality() {
     setPlainSurfaces(this.scene, this.quality === 'low');
+    this.mats.setSimple(this.quality === 'low');
     const P = { ...PRESETS[this.quality] };
     if (this.ablate.noShadows) P.shadow = 0;
     if (this.ablate.noPost) (P.post = false), (P.bloom = false);
@@ -650,6 +666,8 @@ export class GameScene {
   setMyCar(teamId: string) {
     this.wantTeam = teamId;
     if (!this.heroTpl || this.ablate.noHero) return; // assets still loading — created when ready
+    this.cockpit?.dispose();
+    this.cockpit = null;
     this.hero?.dispose();
     this.hero = new HeroCar(this.scene, this.heroTpl, this.paintOverride ?? teamColor(teamId));
     this.fx.attachCar(this.hero.rearWheels, this.hero.exhaust);
@@ -661,16 +679,45 @@ export class GameScene {
     const now = performance.now();
     const dt = Math.min(0.1, (now - this.lastFrame) / 1000);
     this.lastFrame = now;
+    this.me = p;
+    if (this.replayAt >= 0) {
+      this.replayAt += dt;
+      // Never leave a moving car without its driver: the replay stops as soon as you pull away.
+      this.film = Math.abs(p.speed ?? 0) > 1.5 ? null : this.replay.sample(this.replayAt);
+      if (!this.film) this.endReplay();
+      else p = this.film.me;
+    }
     if (!this.hero) return;
     this.hero.set(p, dt);
     if (!this.ablate.noFx) this.fx.updateCar(p.slip ?? 0, Math.abs(p.speed ?? 0), !!p.nitro);
+  }
+
+  /** Seconds of driving that can be shown again. */
+  get replaySeconds() {
+    return this.replay.seconds;
+  }
+
+  /** Film the last few seconds again. Only your picture changes: the race and your car carry on as they are. */
+  playReplay() {
+    if (this.replay.seconds < 2 || Math.abs(this.me?.speed ?? 0) > 1.5) return false;
+    this.replayAt = 0;
+    this.onReplay?.(true);
+    return true;
+  }
+
+  private endReplay() {
+    this.replayAt = -1;
+    this.film = null;
+    this.onReplay?.(false);
   }
 
   get othersCount() {
     return this.fleet.size;
   }
 
-  updateOthers(cars: (CarPose & { id: string | number; colorKey: string })[]) {
+  updateOthers(cars: Rival[]) {
+    this.rivals = cars;
+    if (this.film) cars = this.film.others;
     this.fleet.update(
       cars.map((c) => ({ ...c, color: teamColor(c.colorKey) })),
       this.camera.position,
@@ -680,9 +727,12 @@ export class GameScene {
   }
 
   updateTraffic(items: TrafficItem[]) {
+    if (this.film) items = this.film.traffic;
+    else if (this.me) this.replay.record(performance.now() / 1000, this.me, this.rivals, items);
     if (this.ablate.noTraffic) items = [];
     // Draw-distance cull (visual only): far traffic is fogged out anyway.
     const c = this.camera.position;
+    if (this.film || this.camMode === 'cinematic') this.crew.see(items.some((t) => this.between(t)));
     const r2 = (PRESETS[this.quality].draw * 0.45) ** 2;
     this.traffic.update(items.filter((t) => (t.x - c.x) ** 2 + (t.z - c.z) ** 2 < r2 && !this.blocksCamera(t)));
   }
@@ -690,7 +740,12 @@ export class GameScene {
   /** A vehicle queueing behind you would fill the chase view: leave out whatever stands between the camera and your car. */
   private blocksCamera(t: TrafficItem) {
     const c = this.camera.position;
-    if (!BEHIND.has(this.camMode) || !this.hero || c.y > 5) return false;
+    return BEHIND.has(this.camMode) && !this.film && c.y <= 5 && this.between(t);
+  }
+
+  private between(t: TrafficItem) {
+    const c = this.camera.position;
+    if (!this.hero) return false;
     const size = modelOf(TRAFFIC_TYPE_BY_CODE[t.type] ?? 'car', t.id);
     const me = this.hero.root.position;
     const sin = Math.sin(t.heading);
@@ -747,6 +802,8 @@ export class GameScene {
     for(const mat of Object.values(this.mats.facades))mat.emissiveColor.set(d*d*.98,d*d*.84,d*d*.7);
     
     this.beam.intensity=(d*1450+(this.rain?350:0));
+    // An unlit lamp still costs every pixel of every surface.
+    this.beam.setEnabled(this.beam.intensity>0);
   }
   private patches=new Map<number,Mesh>();
   private lastRoad=0;
@@ -791,6 +848,29 @@ export class GameScene {
 
   setCameraMode(m: CameraMode) {
     this.camMode = m;
+    if (m === 'cockpit') void this.ensureCabin();
+  }
+
+  /** The low preset starts with a simpler car that has no cabin: fetch the detailed one the first time you sit inside. */
+  private async ensureCabin() {
+    await this.ready;
+    if (this.heroTpl?.steering || this.cabinLoading || this.scene.isDisposed) return;
+    this.cabinLoading = true;
+    const full = await loadContainer(this.scene, 'cars/car_hero.glb');
+    if (!full || this.scene.isDisposed) return void (this.cabinLoading = false);
+    this.heroTpl = buildCarTemplate(full, this.scene, 'hero');
+    if (this.wantTeam) this.setMyCar(this.wantTeam);
+  }
+
+  /** Nearest spot beside the road, clear of its lanes, on one side of the car and some way ahead. */
+  private verge(p: { x: number; z: number; heading: number }, side: 1 | -1, ahead: number) {
+    const x = p.x + Math.sin(p.heading) * ahead;
+    const z = p.z + Math.cos(p.heading) * ahead;
+    for (let d = 3; d < 32; d++) {
+      const at = { x: x + Math.cos(p.heading) * d * side, z: z - Math.sin(p.heading) * d * side };
+      if (nearestEdge(this.net, at.x, at.z, 60).clearance > 0.9) return at;
+    }
+    return { x: x + Math.cos(p.heading) * 4 * side, z: z - Math.sin(p.heading) * 4 * side };
   }
 
   setQuality(q: Quality) {
@@ -812,33 +892,60 @@ export class GameScene {
   }
 
   updateCamera(p: CarPose, speed: number, dt: number, previewYaw = 0) {
+    if (this.film) (p = this.film.me), (speed = Math.abs(p.speed ?? 0));
+    let mode = this.film ? 'cinematic' : this.camMode;
+    if (mode === 'cockpit' && !this.heroTpl?.steering) mode = 'hood';
+    const inside = mode === 'cockpit' && !!this.hero;
+    if (inside) {
+      this.cockpit ??= new Cockpit(this.scene, this.hero!.root, this.hero!.body);
+      this.cockpit.gauges({ speed: Math.abs(this.me?.speed ?? 0), rpm: this.me?.rpm ?? 0, gear: this.me?.gear ?? '1', fuel: this.me?.fuel ?? 0 });
+      this.cockpit.tick(this.quality === 'low' ? 5 : 2);
+    }
+    this.cockpit?.show(inside);
+    let roll = 0;
+    let lens = 0;
     this.roadDetails(p.x,p.z);
     this.updatePeople(p.x, p.z);
     this.beam.position.set(p.x+Math.sin(p.heading)*2.4,1.02,p.z+Math.cos(p.heading)*2.4);
     this.beam.direction.set(Math.sin(p.heading),-.095,Math.cos(p.heading));
-    this.camera.minZ = ON_CAR.has(this.camMode) ? 0.3 : 0.5;
+    this.camera.minZ = inside ? 0.08 : ON_CAR.has(mode) ? 0.3 : 0.5;
     this.streamCells(p.x, p.z);
     this.moveSun(p.x, p.z);
     this.refreshShadowCasters(performance.now());
     this.fx.setRain(this.rain && !this.ablate.noFx, new Vector3(p.x, 0, p.z));
     // Smoothed yaw so the camera swings, not snaps, through corners.
     const tall = this.engine.getAspectRatio(this.camera) < 1;
-    const far = this.camMode === 'far';
-    const back = this.chase.update(p.heading, speed, dt, (tall ? 5.65 : 6.85) + (far ? 4.2 : 0), BEHIND.has(this.camMode) ? previewYaw : 0);
+    const far = mode === 'far';
+    const back = this.chase.update(p.heading, speed, dt, (tall ? 5.65 : 6.85) + (far ? 4.2 : 0), BEHIND.has(mode) ? previewYaw : 0);
     const fx = Math.sin(this.chase.yaw);
     const fz = Math.cos(this.chase.yaw);
     let look: Vector3;
-    if (this.camMode === 'rear'){
+    if (inside) {
+      // The head rides with the body, sways a little against the forces, and looks into the corner.
+      const body = this.hero!.body;
+      body.computeWorldMatrix(true);
+      const lead = this.chase.lead.value;
+      Vector3.TransformCoordinatesToRef(new Vector3(EYE.x + lead * 0.12, EYE.y, EYE.z - this.chase.surge.value * 0.03), body.getWorldMatrix(), this.camPos);
+      const yaw = p.heading + lead * 0.8;
+      const { pitch, roll: lean } = this.hero!.lean;
+      roll = lean * 0.7;
+      look = new Vector3(this.camPos.x + Math.sin(yaw) * 10, this.camPos.y - 1.25 - pitch * 5, this.camPos.z + Math.cos(yaw) * 10);
+    } else if (mode === 'cinematic') {
+      const s = this.crew.update({ x: p.x, z: p.z, heading: p.heading, speed }, dt, (side, ahead) => this.verge(p, side, ahead));
+      this.camPos.set(s.x, s.y, s.z);
+      look = new Vector3(s.tx, s.ty, s.tz);
+      lens = s.fov;
+    } else if (mode === 'rear'){
       this.camPos.set(p.x-2.5*fx,1.55,p.z-2.5*fz);
       look=new Vector3(p.x-fx*28,1,p.z-fz*28);
-    } else if (ON_CAR.has(this.camMode)) {
-      const bumper = this.camMode === 'bumper';
+    } else if (ON_CAR.has(mode)) {
+      const bumper = mode === 'bumper';
       const hx = Math.sin(p.heading);
       const hz = Math.cos(p.heading);
       this.camPos.set(p.x + hx * (bumper ? 2.35 : 0.84), bumper ? 0.62 : 1.55, p.z + hz * (bumper ? 2.35 : 0.84));
       // Bonnet view rides on the body: it dives under braking and leans in corners with the car.
       look = new Vector3(p.x + hx * 30, (bumper ? 0.35 : -1.6) - 30 * (this.hero?.lean.pitch ?? 0) * 0.6, p.z + hz * 30);
-    } else if (this.camMode === 'top') {
+    } else if (mode === 'top') {
       const target = new Vector3(p.x - fx * 2, 70, p.z - fz * 2);
       look = new Vector3(p.x + fx * 8, 0, p.z + fz * 8);
       this.camPos = Vector3.Lerp(this.camPos, target, 1 - Math.exp(-dt * 6));
@@ -852,17 +959,23 @@ export class GameScene {
       if (speed > 30) this.camPos.y += Math.sin(performance.now() * 0.05) * 0.008 * (speed - 30) * 0.1;
     }
     this.camera.position.copyFrom(this.camPos);
-    this.finish?.set(this.camMode==='top'?0:speed,!!p.nitro);
+    this.finish?.set(mode==='top'||mode==='cinematic'?0:speed,!!p.nitro);
     const bump=surface(this.net,p.x,p.z,this.rain).bump??0;
     this.hero?.hitBump(bump,speed);
-    this.camera.position.y+=bump*Math.min(.17,speed*.008);
+    if(mode!=='cinematic')this.camera.position.y+=bump*Math.min(inside?.05:.17,speed*.008);
     this.camera.setTarget(look);
+    this.camera.rotation.z = roll;
     this.veg?.update(this.camera);
     // Portrait phones: fix the HORIZONTAL field of view so the road isn't cropped to a slit.
     const portrait = this.engine.getAspectRatio(this.camera) < 1;
     this.camera.fovMode = portrait ? UniversalCamera.FOVMODE_HORIZONTAL_FIXED : UniversalCamera.FOVMODE_VERTICAL_FIXED;
     const base = portrait ? 1.12 : 0.9;
-    const fovTarget = BEHIND.has(this.camMode) ? base + Math.min(0.22, speed * 0.004) + (p.nitro ? 0.1 : 0) : portrait ? 1.35 : 1.0;
+    if (lens) {
+      this.camera.fovMode = UniversalCamera.FOVMODE_VERTICAL_FIXED;
+      this.camera.fov = lens;
+      return;
+    }
+    const fovTarget = inside ? (portrait ? 0.86 : 0.92) : BEHIND.has(mode) ? base + Math.min(0.22, speed * 0.004) + (p.nitro ? 0.1 : 0) : portrait ? 1.35 : 1.0;
     this.camera.fov += (fovTarget - this.camera.fov) * (1 - Math.exp(-dt * 4));
   }
 

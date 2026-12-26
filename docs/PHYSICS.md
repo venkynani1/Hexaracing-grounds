@@ -2,6 +2,13 @@
 
 One model (`packages/shared/src/sim/vehicle.ts`) runs on the server, in client prediction and in both practice modes.
 
+## Workshop settings
+
+The Engineer can change tyre pressure, final drive and springs (`SETUP` in `packages/shared/src/crew.ts`). The sizes of the
+effects are game balance, not measurements. Directions follow real cars: higher pressure resists aquaplaning, lower pressure
+grips better in the dry and rolls less freely, a shorter final drive helps at speed but changes gear more in town, soft springs
+swallow breakers and lean more. `crew.test.ts` checks that each setting wins somewhere and loses elsewhere.
+
 ## Real figures it aims for
 
 | | Published figure | Game (all four cars) |

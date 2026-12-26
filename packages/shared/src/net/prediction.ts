@@ -87,17 +87,22 @@ export class Predictor {
     return impact;
   }
 
+  /** Offline driving only: online the server's snapshot says which car it is. */
+  setVehicle(code: VehicleCode) {
+    this.baseParams = this.params = VEHICLES[code];
+  }
+
   onSnapshot(snap: Snapshot) {
     this.released = snap.released;
     this.rain = snap.rain;
     if (!snap.me) return;
     const vc = snap.me.vc as VehicleCode;
     const buffs = (snap.me.bf ?? []).map(([k]) => k as BuffKind).sort();
-    const key = `${snap.me.tune}:${vc}:${buffs.join(',')}`;
+    const key = `${snap.me.tune}:${snap.me.su}:${vc}:${buffs.join(',')}`;
     if (key !== this.buffKey && VEHICLES[vc]) {
       this.buffKey = key;
       this.baseParams = VEHICLES[vc];
-      this.params = tune(applyBuffs(this.baseParams, buffs), snap.me.tune);
+      this.params = tune(applyBuffs(this.baseParams, buffs), snap.me.tune, snap.me.su);
     }
     const auth = fromNet(snap.me);
     this.held = snap.me.hd === true;

@@ -31,6 +31,8 @@ export interface WorldMaterials {
   palmTrunk: PBRMaterial;
   palmLeaf: PBRMaterial;
   setWet(wet: boolean): void;
+  /** Low preset: ground surfaces keep their photo colour but drop the relief and gloss maps, their dearest part. */
+  setSimple(on: boolean): void;
   /** Every surface that gets wet; other builders add theirs. */
   wetSurfaces: WeatheringPlugin[];
 }
@@ -174,6 +176,7 @@ export function createWorldMaterials(scene: Scene): WorldMaterials {
     weather(facades.glassTower, { macro: 0.2, grime: 0.3 }),
     weather(facades.glassOffice, { macro: 0.15, grime: 0.25 }),
   ];
+  const relief = [asphalt, pavers, concrete, kerb, median, grass].map((m) => [m, m.bumpTexture, m.metallicTexture] as const);
   return {
     asphalt,
     pavers,
@@ -194,6 +197,9 @@ export function createWorldMaterials(scene: Scene): WorldMaterials {
       // A film of water fills the fine texture of the asphalt: flatter normals, stronger mirror of the sky.
       asphalt.environmentIntensity = wet ? 2.6 : 1;
       if (asphalt.bumpTexture) asphalt.bumpTexture.level = wet ? 0.3 : 1;
+    },
+    setSimple(on) {
+      for (const [m, bump, gloss] of relief) (m.bumpTexture = on ? null : bump), (m.metallicTexture = on ? null : gloss);
     },
     wetSurfaces,
   };

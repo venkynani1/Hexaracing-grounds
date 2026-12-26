@@ -19,6 +19,8 @@ import {
   coursePolyline,
   forwardSpeed,
   initialVehicleState,
+  VEHICLES,
+  type VehicleCode,
   stationExclusions,
   wrapAngle,
   type WorldMap,
@@ -42,6 +44,11 @@ export default function TestDrive({ map }: { map: WorldMap }) {
   const params = new URLSearchParams(location.search);
   const [quality, setQuality] = useState<Quality>((params.get('q') as Quality) || autoQuality());
   const [cam, setCam] = useState<CameraMode>((params.get('cam') as CameraMode) || 'chase');
+  const [replaying, setReplaying] = useState(false);
+  const camRef = useRef(cam);
+  camRef.current = cam;
+  // ?vehicle=phantom_x: try another car's engine and handling offline
+  const vehicle = (params.get('vehicle') ?? 'vortex_gt') in VEHICLES ? ((params.get('vehicle') ?? 'vortex_gt') as VehicleCode) : 'vortex_gt';
   const [rain, setRain] = useState(params.get('rain') === '1');
   const [hud, setHud] = useState({ speed: 0, fuel: 75, health: 100, tires: 100, nitro: 100, nitroOn: false, gear: '1', aid: '', fps: 0, t: 0, dist: 0, stats: '' });
   const [loaded, setLoaded] = useState(false);
@@ -66,6 +73,7 @@ export default function TestDrive({ map }: { map: WorldMap }) {
     let readyAt = 0;
     const probe = new PerfProbe(game.scene, game.engine, () => readyAt - t0);
     gameRef.current = game;
+    game.onReplay = setReplaying;
     if (params.get('color')) game.setPaint('#' + params.get('color'));
     game.setMyCar(params.get('car') ?? 'test-drive-car');
     const fixedRes = params.get('res');
@@ -88,6 +96,7 @@ export default function TestDrive({ map }: { map: WorldMap }) {
     const pb = new ProceduralBuildings(net, 'test-drive', stationExclusions(map));
     const predictor = new Predictor(net, (x, z) => pb.near(x, z, 40));
     predictor.released = true;
+    predictor.setVehicle(vehicle);
     predictor.state = initialVehicleState(p0.x, p0.z, Math.atan2(p1.x - p0.x, p1.z - p0.z), 75);
     predictor.prev = predictor.state;
     // Shared traffic AI on the corridor (both directions where two-way).
@@ -172,13 +181,14 @@ export default function TestDrive({ map }: { map: WorldMap }) {
       const s = predictor.state!;
       const fwd = forwardSpeed(s);
       const lat = s.vx * Math.cos(s.heading) - s.vz * Math.sin(s.heading);
-      sound.current = { speed: Math.abs(fwd), throttle: inp.throttle, slip: Math.abs(lat) + (inp.handbrake && fwd > 5 ? 3 : 0), nitro: inp.nitro && s.nitro > 0, rain: rainRef.current, ...gearboxSound(s, fwd, inp.throttle), siren: sound.current.siren };
+      sound.current = { speed: Math.abs(fwd), throttle: inp.throttle, slip: Math.abs(lat) + (inp.handbrake && fwd > 5 ? 3 : 0), nitro: inp.nitro && s.nitro > 0, rain: rainRef.current, ...gearboxSound(s, fwd, inp.throttle), siren: sound.current.siren, car: vehicle, inside: camRef.current === 'cockpit', at: { x: pose.x, z: pose.z, heading: pose.heading }, around: sound.current.around };
       game.setRain(rainRef.current);game.setDusk(dark.current?1:0);
-      game.updateMe({ x: pose.x, z: pose.z, heading: pose.heading, braking: inp.brake > 0.1, steer: inp.steer, speed: fwd, nitro: inp.nitro && s.nitro > 0, slip: Math.abs(lat) + (inp.handbrake && fwd > 5 ? 3 : 0) });
+      game.updateMe({ x: pose.x, z: pose.z, heading: pose.heading, braking: inp.brake > 0.1, steer: inp.steer, speed: fwd, nitro: inp.nitro && s.nitro > 0, slip: Math.abs(lat) + (inp.handbrake && fwd > 5 ? 3 : 0), rpm: sound.current.rpm, gear: drivetrain(s, fwd).gear, fuel: s.fuel });
       if (Math.abs(fwd) > 0.3) previewYaw = 0;
       game.updateCamera({ ...pose, nitro: inp.nitro && s.nitro > 0 }, Math.abs(fwd), frameDt, previewYaw);
       const around = traffic.poses().map((t) => ({ id: t.id, type: TRAFFIC_TYPES[t.type].code, x: t.x, z: t.z, heading: t.heading, turn: t.turn }));
       game.updateTraffic(around);
+      sound.current.around = around;
       sound.current.siren = sirenLevel(around, s.x, s.z);
       game.updateSignals(simMs);
       game.scene.render();
@@ -236,7 +246,8 @@ export default function TestDrive({ map }: { map: WorldMap }) {
         <button className="rh-chip" onClick={() => setRain(!rain)} data-testid="btn-rain">{rain ? 'rain' : 'dry'}</button>
         <span className="rh-chip mono" data-testid="fps" data-fps={hud.fps}>{hud.fps} fps</span>
       </div>
-      <DriveKit sound={sound} health={hud.health} hood={cam==='hood'} rain={rain} night={night} aid={aid} toggleNight={()=>setNight(!night)}/>
+      <DriveKit sound={sound} health={hud.health} glass={cam==='hood'||cam==='cockpit'} rain={rain} night={night} aid={aid} toggleNight={()=>setNight(!night)} replay={hud.speed<4?()=>gameRef.current?.playReplay():undefined}/>
+      {replaying&&<div className="rh-replay">Replay</div>}
       <MiniMap canvasRef={mapRef} />
       <div className="rh-tag">{LANDMARKS.find(x=>x.id===place)?.name??"Chennai"} · Test drive{auto ? ' · autopilot' : ''}</div>
       <Toasts>

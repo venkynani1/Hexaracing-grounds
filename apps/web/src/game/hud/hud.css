@@ -107,6 +107,7 @@
 .drive-kit summary{cursor:pointer;padding:8px 12px}
 .drive-kit button,.drive-kit a{display:block;margin:4px;color:#d3ebff;border:1px solid #3a475a;border-radius:8px;background:#111d2f;padding:9px;cursor:pointer;text-decoration:none}
 .drive-kit button[aria-pressed=true]{color:#60f0c1}
+.rh-replay{position:absolute;left:50%;top:18%;transform:translateX(-50%);padding:6px 14px;border-radius:6px;background:#0b0f14c7;color:#ffb13d;font-weight:700;pointer-events:none}
 .windshield{position:absolute;inset:0;pointer-events:none;overflow:hidden}
 .windshield.wet{background-image:radial-gradient(ellipse 3px 6px at 9% 35%,#30465615,#f6fbff8c 55%,transparent 80%),radial-gradient(ellipse 2px 4px at 68% 78%,#f3ffff82,transparent);background-size:85px 125px,129px 144px;animation:drips 3.5s linear infinite}
 .windshield.wet.wiping{animation:drips 3.5s linear infinite,clearGlass 1.7s ease-in-out infinite}

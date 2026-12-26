@@ -33,6 +33,7 @@ import {
   stageAt,
   type TickerItem,
   cityLabels,
+  STANDARD_SETUP,
 } from '@redline/shared';
 import { performance } from 'node:perf_hooks';
 import { SIM_DT_MS, WorldSim, type SimCar } from './WorldSim';
@@ -407,6 +408,7 @@ export class WorldRoom {
       id: c.teamId,
       n: c.name,
       tune:c.tune,
+      ...(c.setup&&c.setup!==STANDARD_SETUP?{su:c.setup}:{}),
       vc: c.params.code,
       x: r2(s.x),
       z: r2(s.z),

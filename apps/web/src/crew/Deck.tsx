@@ -6,6 +6,8 @@ import {
   MODE_LIST,
   ITEMS,
   STORE,
+  SETUP,
+  SETUP_PARTS,
   CALLS,
   formatClock,
   type ClientMessage,
@@ -122,7 +124,7 @@ function Navigation({
   const ref = useRef<HTMLCanvasElement>(null);
   const [zoom, setZoom] = useState(true);
   const planner = useMemo(() => routePlanner(map), [map]);
-  const routes = (['Quick', 'Short', 'Station'] as const).map((id) => ({ id, route: planner(car, id, world) }));
+  const routes = (['Quick', 'Short', 'Safe', 'Station'] as const).map((id) => ({ id, route: planner(car, id, world, v.roads) }));
   const nav = routes.find((x) => x.id === v.course)?.route;
   useEffect(() => {
     const ctx = ref.current?.getContext('2d');
@@ -149,11 +151,12 @@ function Navigation({
       ctx.fillStyle = '#0a111d';
       ctx.fillRect(0, 0, w, h);
       const closed = new Set(world?.closures.flatMap((c) => c.edges));
+      const queue = new Map(v.roads?.slow);
       for (const e of map.net.edges) {
         const a = map.net.nodes[e.a]!,
           b = map.net.nodes[e.b]!;
         if (Math.abs(a.x - car.x) > 650 + e.length || Math.abs(a.z - car.z) > 400 + e.length) continue;
-        ctx.strokeStyle = closed.has(e.id) ? '#ff5069' : '#334058';
+        ctx.strokeStyle = closed.has(e.id) ? '#ff5069' : queue.has(e.id) ? (queue.get(e.id)! < 0.3 ? '#e8682f' : '#d9a62e') : '#334058';
         ctx.lineWidth = e.halfWidth;
         ctx.beginPath();
         ctx.moveTo(px(a.x), pz(a.z));
@@ -186,7 +189,7 @@ function Navigation({
       ctx.fill();
       ctx.restore();
     }
-  }, [car, map, v.course, zoom, world]);
+  }, [car, map, v.course, v.roads, zoom, world]);
   return (
     <>
       <div className="cr-head">
@@ -200,11 +203,22 @@ function Navigation({
           <button key={id} aria-pressed={id === v.course} disabled={!r} onClick={() => act('route', id)}>
             {id}
             <small>{r ? (r.metres / 1000).toFixed(1) + ' km · ~' + r.minutes + 'm · ' + r.fuel + '%' : 'Closed'}</small>
+            {r && (r.queues > 0 || r.water > 0) && (
+              <small>{[r.queues && r.queues + ' slow', r.water && r.water + ' flooded'].filter(Boolean).join(' · ')}</small>
+            )}
           </button>
         ))}
       </div>
+      {v.weather && (
+        <p data-testid="weather">
+          {v.weather.rain ? 'Heavy rain' : 'Dry'}
+          {v.weather.changesIn != null && (v.weather.rain ? ' · clears in ' : ' · heavy rain in ') + formatClock(v.weather.changesIn * 1000)}
+          {v.weather.rain && ' · stopping takes about 30% longer. Ask the Engineer for Wet mode and 38 psi.'}
+        </p>
+      )}
       <p>
-        Quick favours faster roads. Short saves distance. Select a checkpoint route again after refuelling. Estimates
+        Quick follows live traffic. Short saves distance. Safe goes around queues, broken road and flooding. Orange roads are
+        slow right now. Select a checkpoint route again after refuelling. Estimates
         use road limits and base fuel rates.
       </p>
     </>
@@ -282,6 +296,41 @@ function Intel({ v, act }: { v: CrewView; act: OrderFn }) {
         incoming reports for 30s. Correct checks earn 5 cr. Errors cost 10 charge.
       </p>
     </>
+  );
+}
+function Workshop({ v, live, act }: { v: CrewView; live: boolean; act: OrderFn }) {
+  const label = { tyres: 'Tyre pressure', gears: 'Gearing', ride: 'Suspension' };
+  return (
+    <div data-testid="workshop">
+      <div className="cr-head">
+        <small>Workshop</small>
+        <b>{v.fitting ? 'Fitting · ' + v.fitting + 's' : 'Ready'}</b>
+      </div>
+      {SETUP_PARTS.map((part, i) => {
+        const now = Number(v.setup[i]);
+        return (
+          <div key={part}>
+            <small>
+              {label[part]} · {SETUP[part][now]!.note}
+            </small>
+            <div className="cr-row">
+              {SETUP[part].map((c, k) => (
+                <button
+                  key={c.name}
+                  data-testid={'setup-' + part + '-' + k}
+                  aria-pressed={k === now}
+                  title={c.note}
+                  disabled={!live || !!v.fitting}
+                  onClick={() => act('setup', part + ':' + k)}
+                >
+                  {c.name}
+                </button>
+              ))}
+            </div>
+          </div>
+        );
+      })}
+    </div>
   );
 }
 export function Deck({ role, v, car, map, world, live, elapsed, send, rx, notice }: Props) {
@@ -396,6 +445,7 @@ export function Deck({ role, v, car, map, world, live, elapsed, send, rx, notice
               <button disabled={!!v.fix || v.battery < 30 || (car?.hp ?? 100) >= 100} onClick={() => act('repair', '')}>
                 Repair +10 HP · 30 charge{time(v.fix)}
               </button>
+              <Workshop v={v} live={live} act={act} />
               <p>Sprint drains charge. Switch to Chill before 105°C. Eco recharges fastest. Wet gives extra grip.</p>
             </>
           )}

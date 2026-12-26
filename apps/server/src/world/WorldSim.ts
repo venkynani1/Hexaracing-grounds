@@ -64,6 +64,8 @@ export const STUCK = { speed: 1, offerMs: 3_000, autoMs: 6_000 } as const;
 
 export interface SimCar {
   tune?: Tune;
+  /** the Engineer's workshop settings */
+  setup?: string;
   /** Compact id 1..N for snapshots. */
   cid: number;
   teamId: string;
@@ -595,10 +597,10 @@ export class WorldSim {
   }
 
   private effectiveParams(car: SimCar) {
-    if (!car.buffs.size) return tune(car.params, car.tune);
+    if (!car.buffs.size) return tune(car.params, car.tune, car.setup);
     const active: BuffKind[] = [];
     for (const [k, until] of car.buffs) if (until > this.simMs) active.push(k);
-    return tune(applyBuffs(car.params, active.sort()), car.tune);
+    return tune(applyBuffs(car.params, active.sort()), car.tune, car.setup);
   }
 
   /** One physics step of one car (shared model + static collisions + stuck detection). */

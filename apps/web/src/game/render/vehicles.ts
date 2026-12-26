@@ -27,6 +27,7 @@ import {
 } from '@babylonjs/core';
 
 import { Spring } from './suspension';
+import { WHEEL_LOCK } from './cockpit';
 
 export type WheelKey = 'FL' | 'FR' | 'RL' | 'RR';
 const WHEELS: [WheelKey, RegExp][] = [
@@ -35,12 +36,15 @@ const WHEELS: [WheelKey, RegExp][] = [
   ['RL', /WheelRearL/],
   ['RR', /WheelRearR/],
 ];
+const STEERING_WHEEL = /InteriorSteering(Wheel|Emblem|Handle)/;
 
 export interface CarTemplate {
   body: Mesh[];
   wheels: Record<WheelKey, { meshes: Mesh[]; center: Vector3 }>;
   paint: Mesh[];
   brake: Mesh[];
+  /** the steering wheel, standing upright about its hub (detailed model only) */
+  steering: { meshes: Mesh[]; center: Vector3 } | null;
   radius: number;
   length: number;
   width: number;
@@ -78,7 +82,7 @@ export function buildCarTemplate(container: AssetContainer, scene: Scene, tag: s
   // Bake every mesh into car space.
   const groups = new Map<string, Mesh[]>();
   for (const m of geo) {
-    const wk = ancestorWheel(m) ?? 'body';
+    const wk = ancestorWheel(m) ?? (STEERING_WHEEL.test(m.name) ? 'steering' : 'body');
     m.setParent(null);
     m.bakeCurrentTransformIntoVertices();
     m.rotation.set(0, -yaw, 0);
@@ -125,12 +129,13 @@ export function buildCarTemplate(container: AssetContainer, scene: Scene, tag: s
     wheels: { FL: { meshes: [], center: Vector3.Zero() }, FR: { meshes: [], center: Vector3.Zero() }, RL: { meshes: [], center: Vector3.Zero() }, RR: { meshes: [], center: Vector3.Zero() } },
     paint: [],
     brake: [],
+    steering: null,
     radius: 0.34,
     length: max.z - min.z,
     width: max.x - min.x,
   };
   for (const [key, mesh] of merged) {
-    const wk = key.split('|')[0] as WheelKey | 'body';
+    const wk = key.split('|')[0] as WheelKey | 'body' | 'steering';
     mesh.isPickable = false;
     mesh.setEnabled(false);
     mesh.alwaysSelectAsActiveMesh = false;
@@ -138,6 +143,7 @@ export function buildCarTemplate(container: AssetContainer, scene: Scene, tag: s
     if (mat && /^Paint/.test(mat.name)) tpl.paint.push(mesh);
     if (mat && /Brakelight/.test(mat.name)) tpl.brake.push(mesh);
     if (wk === 'body') tpl.body.push(mesh);
+    else if (wk === 'steering') (tpl.steering ??= { meshes: [], center: Vector3.Zero() }).meshes.push(mesh);
     else tpl.wheels[wk].meshes.push(mesh);
   }
   // Re-centre wheels on their hubs.
@@ -155,6 +161,23 @@ export function buildCarTemplate(container: AssetContainer, scene: Scene, tag: s
     w.center = wmin.add(wmax).scale(0.5);
     tpl.radius = (wmax.y - wmin.y) / 2;
     for (const m of w.meshes) (m.position.copyFrom(w.center.scale(-1)), m.bakeCurrentTransformIntoVertices());
+  }
+  if (tpl.steering) {
+    let lo = new Vector3(Infinity, Infinity, Infinity);
+    let hi = lo.scale(-1);
+    for (const m of tpl.steering.meshes) {
+      m.refreshBoundingInfo();
+      const b = m.getBoundingInfo().boundingBox;
+      lo = Vector3.Minimize(lo, b.minimumWorld);
+      hi = Vector3.Maximize(hi, b.maximumWorld);
+    }
+    tpl.steering.center = lo.add(hi).scale(0.5).add(RIM);
+    for (const m of tpl.steering.meshes) {
+      m.position.copyFrom(tpl.steering.center.scale(-1));
+      m.bakeCurrentTransformIntoVertices();
+      m.rotation.x = -COLUMN;
+      m.bakeCurrentTransformIntoVertices();
+    }
   }
   // Paint: neutral base so per-car colour (instance buffer / material) defines it.
   for (const m of tpl.paint) {
@@ -181,6 +204,10 @@ export interface CarPose {
   nitro?: boolean;
   /** lateral slip (m/s) for tyre smoke */
   slip?: number;
+  /** for the dashboard (own car) */
+  rpm?: number;
+  gear?: string;
+  fuel?: number;
 }
 
 /** Contact shadow texture (soft ellipse), shared. */
@@ -213,12 +240,20 @@ export function contactShadow(scene: Scene, w: number, l: number): Mesh {
   return p;
 }
 
+/** The model's steering wheel, measured: its column leans back 20 degrees, and it was modelled part-way through a turn. */
+const COLUMN = 0.349;
+const WHEEL_REST = 0.19;
+/** from the middle of all its parts to the middle of the rim */
+const RIM = new Vector3(0, 0, -0.108);
+
 /** Your own car: the hero LOD, animated. */
 export class HeroCar {
   readonly root: TransformNode;
-  private readonly body: TransformNode;
+  readonly body: TransformNode;
   private readonly wheelSteer: Partial<Record<WheelKey, TransformNode>> = {};
   private readonly wheelSpin: Partial<Record<WheelKey, TransformNode>> = {};
+  private steering: TransformNode | null = null;
+  private hands = 0;
   private readonly brakeMats: PBRMaterial[] = [];
   private lastX = 0;
   private lastZ = 0;
@@ -262,6 +297,19 @@ export class HeroCar {
       this.wheelSteer[k] = steer;
       this.wheelSpin[k] = spin;
       if (k[0] === 'R') this.rearWheels.push(steer);
+    }
+    if (tpl.steering) {
+      const hub = new TransformNode('hero-steering', scene);
+      hub.parent = this.body;
+      hub.position.copyFrom(tpl.steering.center);
+      hub.rotation.x = COLUMN;
+      this.steering = new TransformNode('hero-steering-turn', scene);
+      this.steering.parent = hub;
+      for (const t of tpl.steering.meshes) {
+        const m = t.clone(`hero-${t.name}`, this.steering, true, false)!;
+        m.setEnabled(true);
+        m.isPickable = false;
+      }
     }
     this.fitRearTrim(scene);
     const sh = contactShadow(scene, tpl.width, tpl.length);
@@ -381,6 +429,11 @@ export class HeroCar {
     for (const k of ['FL', 'FR', 'RL', 'RR'] as WheelKey[]) {
       this.wheelSpin[k]!.rotation.x = this.spin;
       if (k[0] === 'F') this.wheelSteer[k]!.rotation.y = steerAngle;
+    }
+    if (this.steering) {
+      // Hands need a moment to turn the wheel, even when a key is pressed at once.
+      this.hands += ((p.steer ?? 0) - this.hands) * (1 - Math.exp(-dt * 9));
+      this.steering.rotation.z = WHEEL_REST - this.hands * WHEEL_LOCK;
     }
     // Weight transfer on springs: nose dives under braking, squats under power, body leans out of the corner.
     if (dt > 0) {
