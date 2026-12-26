@@ -2,6 +2,23 @@
 
 Update this at the end of every session: what runs, what's tested, what's next, open risks.
 
+## 2026-12-26 — Realism, stage 5: Chennai streets
+
+- On the same building plots as before (server collision unchanged): shopfronts with Tamil and English boards, shutters,
+  awnings and goods; balconies, washing, AC units, parapets; compound walls and gates; painted walls instead of one beige.
+- On the roadside: bus shelters where traffic's buses really stop, tea stalls, parked two-wheelers, power poles with
+  cables, hoardings, people walking and waiting. Shops, boards and hoardings light up after dark.
+- On the road: manholes, drain grates, patches, cracks, oil stains; speed breakers now have the IRC:99 round-top profile
+  (3.7 m long, 0.10 m high, was a 3 m block), in the shared surface model too.
+- Six area characters (market, old city, coast, residential, IT corridor, outskirts) chosen from the OSM place name.
+- Tamil is on top and larger, after the state's name-board order (5:3:2). All shop names are invented. Font: Noto Sans
+  Tamil (OFL 1.1). Left-over Coimbatore place names removed from the sign list.
+- Verified: 244/244 unit and integration tests, 4/4 timing benchmarks, 11/11 Playwright, typecheck, build.
+- Cost, software renderer, median FPS before → after this stage: low 28.3 → 22.9, medium 11.1 → 9.4. NOT run on a real phone, and the
+  30 FPS phone gate is still open, so check this stage on a real phone before adding more.
+- Not done: flyovers and curved turning lanes (they need map and physics work), street-level models of Kelambakkam and
+  Siruseri. Nothing on the roadside is solid: a car that leaves the road passes through stalls, walls and parked bikes.
+
 ## 2026-12-26 — Realism, stage 4: smarter traffic
 
 - Two-wheelers ride between lanes (or along the kerb on single lanes) past queues; city buses call at bus stops; autos pull

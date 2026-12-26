@@ -20,7 +20,7 @@ export function feature(net: RoadNetwork, id: number) {
     x: (a.x + b.x) / 2 + offset * Math.cos(angle),
     z: (a.z + b.z) / 2 - offset * Math.sin(angle),
     width: kind === 'patch' ? 2.5 : edge.halfWidth * 1.9,
-    depth: kind === 'water' ? 22 : kind === 'patch' ? 3.4 : 3,
+    depth: kind === 'water' ? 22 : kind === 'patch' ? 3.4 : 3.7, // breaker: IRC:99 round top
   };
 }
 export function surface(net: RoadNetwork, x: number, z: number, rain: boolean): DriveEnv {

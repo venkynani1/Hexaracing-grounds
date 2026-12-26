@@ -33,6 +33,7 @@ import {
 import { Geo } from './geo';
 import type { WorldMaterials } from './materials';
 import { weather } from './weathering';
+import type { StreetBuilder, StreetCell } from './street/build';
 
 export const CELL = 400;
 export const Y = { ground: -0.3, road: 0, mark: 0.012, kerb: 0.17, path: 0.15, median: 0.32 };
@@ -46,6 +47,8 @@ export interface CellContent {
   meshes: Mesh[];
   /** detail meshes only shown in the cells nearest the camera (lamps, palms, signs, tanks) */
   detail: Mesh[];
+  /** shopfronts, shelters, walls and power lines: worth drawing further than `detail` */
+  street: StreetCell;
   signals: SignalCell | null;
 }
 
@@ -53,16 +56,6 @@ export interface PropTemplates {
   /** licensed concrete barrier (closures) — optional */
   barrier: Mesh | null;
 }
-
-const PASTELS: [number, number, number][] = [
-  [0.95, 0.9, 0.78],
-  [0.98, 0.86, 0.62],
-  [0.93, 0.8, 0.8],
-  [0.78, 0.88, 0.93],
-  [0.8, 0.91, 0.82],
-  [0.96, 0.96, 0.93],
-  [0.9, 0.82, 0.7],
-];
 
 export class WorldBuilder {
   private readonly incident: number[][];
@@ -87,6 +80,7 @@ export class WorldBuilder {
   lighting(d:number){
     this.bulb.emissiveColor.set(.68+d*2,.74+d*1.7,.76+d*1.1);
     this.pools.alpha=.34*d*d;
+    this.street.lighting(d);
   }
 
   constructor(
@@ -97,6 +91,7 @@ export class WorldBuilder {
     private readonly fixedBuildings: Building[],
     private readonly seed: string,
     private readonly props: PropTemplates,
+    readonly street: StreetBuilder,
   ) {
     this.crossings = layoutCrossings(net);
     this.incident = net.nodes.map(() => []);
@@ -599,7 +594,6 @@ export class WorldBuilder {
     add(yellow, 'mark-y', mats.paintYellow);
     add(kerbTop, 'kerb', this.stripeMat);
     add(kerbFace, 'kerbface', this.stripeMat);
-    add(path, 'path', mats.pavers);
     add(median, 'median', mats.median);
 
     // --- buildings (exactly the server's collision boxes) ---
@@ -622,12 +616,14 @@ export class WorldBuilder {
       if (b.h >= 28) (pick < 0.5 ? groups.tower : groups.glass).box(b.x, b.z, b.w, b.d, Y.ground, b.h, yaw, 13, 13, 8, undefined, roof);
       else if (b.h >= 14) (pick < 0.6 ? groups.office : groups.apt).box(b.x, b.z, b.w, b.d, Y.ground, b.h, yaw, pick < 0.6 ? 10 : 13, pick < 0.6 ? 10 : 13, 8, undefined, roof);
       else {
-        const c = PASTELS[Math.floor(b.tone * PASTELS.length)]!;
+        const c = this.street.wallColour(b);
         groups.plaster.box(b.x, b.z, b.w, b.d, Y.ground, b.h, yaw, 8, 6.4, 8, c, roof);
         // black water tank on the roof — a Chennai skyline staple
         if (pick < 0.7) Matrix.Translation(b.x + (pick - 0.35) * b.w * 0.6, b.h + 0.65, b.z).asArray().forEach((v) => tankM.push(v));
       }
     }
+    const street = this.street.build(key, list, edges, path);
+    add(path, 'path', mats.pavers);
     const rec = (m: Mesh | null) => m;
     rec(add(groups.tower, 'b-tower', f.glassTower));
     rec(add(groups.glass, 'b-glass', f.glassOffice));
@@ -646,6 +642,8 @@ export class WorldBuilder {
     }
     // Only drawn near the camera, like the street furniture: they are invisible at a distance.
     for (const m of [grit.toMesh(`edge-grit-${key}`, scene, this.gritMat), contact.toMesh(`edge-contact-${key}`, scene, this.contactMat)]) if (m) detail.push(m);
+
+    detail.push(...street.near);
 
     // --- instanced detail ---
     const inst = (tpl: Mesh, m: number[], name: string) => {
@@ -691,7 +689,7 @@ export class WorldBuilder {
       }
       signals = { heads, lamps, state: '' };
     }
-    return { meshes, detail, signals };
+    return { meshes, detail, street, signals };
   }
 }
 

@@ -56,6 +56,8 @@ import { Fx } from './render/fx';
 import { createSky, createWorldMaterials, type WorldMaterials } from './render/materials';
 import { TrafficRenderer, type TrafficItem } from './render/traffic';
 import { CarFleet, HeroCar, buildCarTemplate, type CarPose, type CarTemplate } from './render/vehicles';
+import { StreetBuilder } from './render/street/build';
+import { People } from './render/street/people';
 import { CELL, WorldBuilder, Y, type CellContent } from './render/world';
 
 export type { CarPose } from './render/vehicles';
@@ -79,11 +81,11 @@ export interface Ablation {
 }
 
 /** Presets change visuals only — never gameplay (SPEC Part 1). */
-const PRESETS: Record<Quality, { minScale: number; fog: number; draw: number; shadow: number; post: boolean; bloom: boolean; detailR: number; particles: number; envSize: boolean }> = {
-  low: { minScale: 2, fog: 0.0032, draw: 400, shadow: 0, post: false, bloom: false, detailR: 0, particles: 0.35, envSize: true },
-  medium: { minScale: 1.5, fog: 0.0022, draw: 800, shadow: 1024, post: true, bloom: false, detailR: 1, particles: 0.6, envSize: true },
-  high: { minScale: 1, fog: 0.0016, draw: 1200, shadow: 2048, post: true, bloom: true, detailR: 1, particles: 1, envSize: false },
-  ultra: { minScale: 0.75, fog: 0.0013, draw: 1600, shadow: 2048, post: true, bloom: true, detailR: 2, particles: 1.3, envSize: false },
+const PRESETS: Record<Quality, { minScale: number; fog: number; draw: number; shadow: number; post: boolean; bloom: boolean; detailR: number; streetR: number; people: number; particles: number; envSize: boolean }> = {
+  low: { minScale: 2, fog: 0.0032, draw: 400, shadow: 0, post: false, bloom: false, detailR: 0, streetR: 300, people: 12, particles: 0.35, envSize: true },
+  medium: { minScale: 1.5, fog: 0.0022, draw: 800, shadow: 1024, post: true, bloom: false, detailR: 1, streetR: 620, people: 36, particles: 0.6, envSize: true },
+  high: { minScale: 1, fog: 0.0016, draw: 1200, shadow: 2048, post: true, bloom: true, detailR: 1, streetR: 1000, people: 64, particles: 1, envSize: false },
+  ultra: { minScale: 0.75, fog: 0.0013, draw: 1600, shadow: 2048, post: true, bloom: true, detailR: 2, streetR: 1000, people: 90, particles: 1.3, envSize: false },
 };
 
 const cellOf = (x: number, z: number) => `${Math.floor(x / CELL)},${Math.floor(z / CELL)}`;
@@ -109,6 +111,7 @@ export class GameScene {
   private readonly sun: DirectionalLight;
   private readonly mats: WorldMaterials;
   private readonly builder: WorldBuilder;
+  private readonly people: People | null;
   private readonly fx: Fx;
   private shadows: ShadowGenerator | null = null;
   private pipeline: DefaultRenderingPipeline | null = null;
@@ -232,7 +235,8 @@ export class GameScene {
     this.realMap = map.id !== 'test';
     const fixed = map.id === 'test' ? generateBuildings(net, seed, stationExclusions(map)) : [];
     if(map.id==='chennai'&&!ablate.noBuildings)this.landmarks=new ChennaiLandmarks(scene);
-    this.builder = new WorldBuilder(scene, net, this.mats, ablate.noBuildings ? null : procedural, ablate.noBuildings ? [] : fixed, seed, { barrier: null });
+    this.builder = new WorldBuilder(scene, net, this.mats, ablate.noBuildings ? null : procedural, ablate.noBuildings ? [] : fixed, seed, { barrier: null }, new StreetBuilder(scene, net, map.areas, seed, quality === 'low'));
+    this.people = ablate.noDetail ? null : new People(scene, net, map.areas, seed, PRESETS.ultra.people);
     this.fx = new Fx(scene, PRESETS[quality].particles);
     this.fleet = new CarFleet(scene, null, null);
     this.traffic = new TrafficRenderer(scene);
@@ -375,6 +379,7 @@ export class GameScene {
         if (!want.has(k)) {
           c.meshes.forEach((m) => m.dispose());
           c.detail.forEach((m) => m.dispose());
+          c.street.fronts.forEach((f) => f.mesh.dispose());
           this.cells.delete(k);
           if (this.cellVeg.delete(k)) this.vegDirty = true;
         }
@@ -395,9 +400,10 @@ export class GameScene {
       this.veg.setItems(this.vegWanted() ? [...this.cellVeg.values()].flat() : []);
     }
     // Street detail (lamps, palms, signs, tanks) only near the camera.
-    const dr = PRESETS[this.quality].detailR;
+    const { detailR: dr, streetR } = PRESETS[this.quality];
     for (const [k, c] of this.cells) {
       const near = cellDist(k, cx, cz) <= dr * dr + (dr ? 1 : 0);
+      for (const f of c.street.fronts) f.mesh.setEnabled(!this.ablate.noDetail && Math.hypot(f.x - x, f.z - z) < streetR);
       for (const m of c.detail) if (m.isEnabled() !== (near && !this.ablate.noDetail)) m.setEnabled(near && !this.ablate.noDetail);
     }
   }
@@ -417,10 +423,16 @@ export class GameScene {
     if (this.hero) for (const m of this.hero.root.getChildMeshes()) if (m.name !== 'contact') list.push(m);
     for (const [k, c] of this.cells) {
       if (cellDist(k, cx, cz) > 2) continue;
-      for (const m of c.meshes) if (/^(b-|lamp|sig-|palm|tank)/.test(m.name)) list.push(m);
+      // The shadow map covers 45 m around the car: leave out cells too far off for anything in them to throw a shadow into it.
+      const [mx, mz] = k.split(',').map((q) => (Number(q) + 0.5) * CELL) as [number, number];
+      const away = Math.max(Math.abs(mx - this.shadowAt.x), Math.abs(mz - this.shadowAt.z)) - CELL / 2;
+      if (away < 140) for (const m of c.meshes) if (/^(b-|lamp|sig-|palm|tank)/.test(m.name)) list.push(m);
+      if (away > 75) continue;
       for (const m of c.detail) if (m.isEnabled() && !m.name.startsWith('edge-')) list.push(m);
+      for (const f of c.street.fronts) if (f.mesh.isEnabled()) list.push(f.mesh);
     }
     for (const m of this.fleet.shadowCasters()) list.push(m);
+    if (this.people) list.push(...this.people.meshes);
     const c = this.camera.position;
     list.push(...this.traffic.shadowCasters(c.x, c.z, 75));
   }
@@ -742,23 +754,25 @@ export class GameScene {
     if(performance.now()-this.lastRoad<350)return;
     this.lastRoad=performance.now();
     const ids=new Set(edgesNear(this.net,x,z,180));
-    for(const [id,m] of this.patches)if(!ids.has(id)||(!this.rain&&feature(this.net,id)?.kind==='water')){m.dispose(false,true);this.patches.delete(id)}
+    for(const [id,m] of this.patches)if(!ids.has(id)||(!this.rain&&feature(this.net,id)?.kind==='water')){m.dispose(false,m.name==='water-'+id);this.patches.delete(id)}
     for(const id of ids){
       if(this.patches.has(id))continue;
       const f=feature(this.net,id);if(!f||(f.kind==='water'&&!this.rain))continue;
-      const m=MeshBuilder.CreateBox('surface-'+id,{width:f.width,height:f.kind==='hump'?.14:.026,depth:f.depth},this.scene);
+      if(f.kind!=='water'){this.patches.set(id,this.builder.street.hazard('surface-'+id,f.kind as 'hump'|'patch',f.x,f.z,f.angle,f.width,f.depth));continue}
+      const m=MeshBuilder.CreateBox('water-'+id,{width:f.width,height:.026,depth:f.depth},this.scene);
       m.position.set(f.x,.015,f.z);m.rotation.y=f.angle;
       const mat=new StandardMaterial('road-patch',this.scene);
-      mat.diffuseColor=Color3.FromHexString(f.kind==='water'?'#497182':f.kind==='hump'?'#f6ac24':'#1b1816');
-      if(f.kind==='water'){mat.alpha=.65;mat.specularPower=100}
-      if(f.kind==='hump'){
-        const tex=new DynamicTexture('stripes',{width:512,height:64},this.scene,false);
-        const ctx=tex.getContext();
-        for(let j=0;j<16;j++){ctx.fillStyle=j%2?'#151920':'#ffffff';ctx.fillRect(j*32,0,32,64)}
-        tex.update();mat.diffuseTexture=tex;
-      }
+      mat.diffuseColor=Color3.FromHexString('#497182');mat.alpha=.65;mat.specularPower=100;
       m.material=mat;this.patches.set(id,m);
     }
+  }
+  private updatePeople(x: number, z: number) {
+    if (!this.people) return;
+    const eye = this.camera.position;
+    const m = this.camera.getWorldMatrix().m;
+    this.people.look = { x: m[8]!, z: m[10]! };
+    const near = () => [...this.cells].filter(([k]) => cellDist(k, ...(cellOf(x, z).split(',').map(Number) as [number, number])) <= 2).map(([, c]) => c.street.spots);
+    this.people.update(eye.x, eye.z, x, z, performance.now() / 1000, near, PRESETS[this.quality].people);
   }
   setRain(rain: boolean) {
     if (rain === this.rain) return;
@@ -790,12 +804,16 @@ export class GameScene {
     if (this.vegWanted()) void this.ensureVegetation();
   }
 
+  private readonly shadowAt = { x: 0, z: 0 };
   private moveSun(x: number, z: number) {
+    this.shadowAt.x = x;
+    this.shadowAt.z = z;
     this.sun.position.set(x - SUN_DIR.x * 120, -SUN_DIR.y * 120, z - SUN_DIR.z * 120);
   }
 
   updateCamera(p: CarPose, speed: number, dt: number, previewYaw = 0) {
     this.roadDetails(p.x,p.z);
+    this.updatePeople(p.x, p.z);
     this.beam.position.set(p.x+Math.sin(p.heading)*2.4,1.02,p.z+Math.cos(p.heading)*2.4);
     this.beam.direction.set(Math.sin(p.heading),-.095,Math.cos(p.heading));
     this.camera.minZ = ON_CAR.has(this.camMode) ? 0.3 : 0.5;

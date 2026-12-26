@@ -10,7 +10,6 @@ const tamil:Record<string,string>={
  Thoraipakkam:'துரைப்பாக்கம்',Sholinganallur:'சோழிங்கநல்லூர்',Navalur:'நாவலூர்',Guindy:'கிண்டி',
  Kelambakkam:'கேளம்பாக்கம்',Velachery:'வேளச்சேரி',Taramani:'தரமணி',Medavakkam:'மேடவாக்கம்',
  'Siruseri SIPCOT IT Park':'சிறுசேரி சிப்காட்',Perumbakkam:'பெரும்பாக்கம்',Alandur:'ஆலந்தூர்',
- Karamadai:'காரமடை',Keeranatham:'கீரணத்தம்',Ramanathapuram:'இராமநாதபுரம்',Ondipudur:'ஒண்டிப்புதூர்'
 };
 const SHOW_R = 600;
 const HIDE_R = 800;

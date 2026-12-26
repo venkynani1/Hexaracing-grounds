@@ -31,6 +31,7 @@ export function Credits() {
         <li>Sky &amp; lighting: “Kloofendal 48d Partly Cloudy (Pure Sky)” by Greg Zaal &amp; Jarod Guest — Poly Haven, CC0.</li>
         <li>Asphalt, pavers, concrete, grass textures and the concrete road barrier: Poly Haven (Dimitrios Savva, Charlotte Baglioni, Rob Tuytel, Amal Kumar), CC0.</li>
         <li>Building facades: ambientCG (Facade001, Facade006, Facade018A, Facade019A), CC0.</li>
+        <li>Tamil lettering on shop boards: Noto Sans Tamil, © The Noto Project Authors, SIL Open Font License 1.1. Every shop name is invented.</li>
         <li>Victory music: supplied by the event owner, used with permission.</li>
         <li>Everything else (street lights, palms, kerb paint, signals, fuel stations, buses, trucks, bikes, HUD) is original. Full inventory: docs/ASSETS.md.</li>
       </ul>
