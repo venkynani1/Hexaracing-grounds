@@ -143,6 +143,8 @@ export interface NetCar {
   cp: number;
   /** held by the server (in a pit bay / queue, roadside recovery, escort, convoy): client must not predict movement */
   hd: boolean;
+  /** drivetrain and turning: [yaw rate rad/s, gear 1–6, seconds left of a gear change] — prediction continues from it */
+  dy?: [number, number, number];
   /** server-driven mode: '' | 'escort' (disclosed assisted transition) | 'convoy' */
   au: '' | 'escort' | 'convoy';
 }

@@ -1,5 +1,5 @@
 import {DriveKit,assist} from './DriveKit';
-import { silentDrive } from './audio/DriveAudio';
+import { gearboxSound, silentDrive } from './audio/DriveAudio';
 /**
  * OFFLINE TEST DRIVE — the visual-quality checkpoint. Runs entirely in the browser on the real Chennai road
  * graph (OSM), with the SAME shared vehicle physics and the SAME shared traffic AI the server uses, and the same
@@ -27,7 +27,7 @@ import { drawMap } from './minimap';
 import { CAMERA_MODES, GameScene, type Ablation, type CameraMode, type Quality } from './scene';
 import { PerfProbe } from './perf/probe';
 import { autoQuality, detectGpu } from './render/autoQuality';
-import { MiniMap, Pedals, RaceClock, Speedo, Toast, Toasts, Announce } from './hud/Hud';
+import { MiniMap, Pedals, RaceClock, Speedo, drivetrain, Toast, Toasts, Announce } from './hud/Hud';
 import './hud/hud.css';
 
 const STEP = 0.05;
@@ -42,7 +42,7 @@ export default function TestDrive({ map }: { map: WorldMap }) {
   const [quality, setQuality] = useState<Quality>((params.get('q') as Quality) || autoQuality());
   const [cam, setCam] = useState<CameraMode>((params.get('cam') as CameraMode) || 'chase');
   const [rain, setRain] = useState(params.get('rain') === '1');
-  const [hud, setHud] = useState({ speed: 0, fuel: 75, health: 100, tires: 100, nitro: 100, nitroOn: false, fps: 0, t: 0, dist: 0, stats: '' });
+  const [hud, setHud] = useState({ speed: 0, fuel: 75, health: 100, tires: 100, nitro: 100, nitroOn: false, gear: '1', aid: '', fps: 0, t: 0, dist: 0, stats: '' });
   const [loaded, setLoaded] = useState(false);
   const loadedRef = useRef(false);
   const gameRef = useRef<GameScene | null>(null);
@@ -171,7 +171,7 @@ export default function TestDrive({ map }: { map: WorldMap }) {
       const s = predictor.state!;
       const fwd = forwardSpeed(s);
       const lat = s.vx * Math.cos(s.heading) - s.vz * Math.sin(s.heading);
-      sound.current = { speed: Math.abs(fwd), throttle: inp.throttle, slip: Math.abs(lat) + (inp.handbrake && fwd > 5 ? 3 : 0), nitro: inp.nitro && s.nitro > 0, rain: rainRef.current };
+      sound.current = { speed: Math.abs(fwd), throttle: inp.throttle, slip: Math.abs(lat) + (inp.handbrake && fwd > 5 ? 3 : 0), nitro: inp.nitro && s.nitro > 0, rain: rainRef.current, ...gearboxSound(s, fwd, inp.throttle) };
       game.setRain(rainRef.current);game.setDusk(dark.current?1:0);
       game.updateMe({ x: pose.x, z: pose.z, heading: pose.heading, braking: inp.brake > 0.1, steer: inp.steer, speed: fwd, nitro: inp.nitro && s.nitro > 0, slip: Math.abs(lat) + (inp.handbrake && fwd > 5 ? 3 : 0) });
       if (Math.abs(fwd) > 0.3) previewYaw = 0;
@@ -194,6 +194,7 @@ export default function TestDrive({ map }: { map: WorldMap }) {
           tires: s.tires,
           nitro: s.nitro,
           nitroOn: inp.nitro,
+          ...drivetrain(s, fwd),
           fps: Math.round(game.engine.getFps()),
           t: (now - started) / 1000,
           dist: Math.hypot(map.destination.x - s.x, map.destination.z - s.z),
@@ -238,8 +239,8 @@ export default function TestDrive({ map }: { map: WorldMap }) {
       <Toasts>
         <Toast tone="gold">Hexaware Gate · {(hud.dist / 1000).toFixed(1)} km</Toast>
       </Toasts>
-      {rain && <Announce id="rain" text="MONSOON — heavy rain. Grip −20%." expired={false} />}
-      <Speedo speed={hud.speed} nitro={hud.nitro} fuel={hud.fuel} health={hud.health} tires={hud.tires} nitroOn={hud.nitroOn} />
+      {rain && <Announce id="rain" text="MONSOON — heavy rain. Grip −25%." expired={false} />}
+      <Speedo speed={hud.speed} nitro={hud.nitro} fuel={hud.fuel} health={hud.health} tires={hud.tires} nitroOn={hud.nitroOn} gear={hud.gear} aid={hud.aid} />
       <Pedals input={input} />
       {perf && <div className="rh-debug" data-testid="perf">{hud.stats}</div>}
       {bench > 0 && (

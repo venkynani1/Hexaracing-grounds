@@ -235,7 +235,7 @@ test('M6: Monsoon Protocol reaches every phone and the host in the same update',
     await expect(p.getByTestId('world-status')).toContainText('Rain');
     await expect(p.getByTestId('credits')).toContainText(/\d+/);
   }
-  await expect(host.getByTestId('host-weather')).toHaveText('Rain (grip −20%)');
+  await expect(host.getByTestId('host-weather')).toHaveText('Rain (grip −25%)');
   await expect(host.getByTestId('host-world')).toContainText('MONSOON_PROTOCOL — rain:on');
   await racer.screenshot({ path: 'test-results/m6-racer-rain.png' });
 });

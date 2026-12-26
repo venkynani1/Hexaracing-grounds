@@ -6,6 +6,8 @@
  *  - street: low city rumble, rain, and the occasional two-tone horn somewhere in the traffic
  * Everything is driven by what the car is actually doing. Sound never affects the game.
  */
+import { ENGINE, engineRpm, type VehicleState } from '@redline/shared';
+
 export interface DriveSound {
   /** m/s, always positive */
   speed: number;
@@ -15,28 +17,17 @@ export interface DriveSound {
   slip: number;
   nitro: boolean;
   rain: boolean;
+  /** engine speed and gear change straight from the car's own gearbox */
+  rpm: number;
+  shifting: boolean;
 }
-export const silentDrive = (): DriveSound => ({ speed: 0, throttle: 0, slip: 0, nitro: false, rain: false });
+export const silentDrive = (): DriveSound => ({ speed: 0, throttle: 0, slip: 0, nitro: false, rain: false, rpm: ENGINE.idle, shifting: false });
 
-/** Top speed of each gear, m/s. */
-const GEARS = [9, 16, 23.5, 31, 39, 56];
-const IDLE = 850;
-const REDLINE = 6800;
-
-/** Gear for a speed, with hysteresis so the box does not hunt around a shift point. */
-export function pickGear(speed: number, current: number): number {
-  let g = Math.max(0, Math.min(GEARS.length - 1, current));
-  while (g < GEARS.length - 1 && speed > GEARS[g]! * 0.95) g++;
-  while (g > 0 && speed < GEARS[g - 1]! * 0.72) g--;
-  return g;
-}
-
-/** Engine speed for a road speed in a gear; the clutch slips below walking pace so throttle can rev it at rest. */
-export function engineRpm(speed: number, gear: number, throttle: number): number {
-  const driven = (speed / GEARS[gear]!) * REDLINE;
-  const slipping = IDLE + throttle * 1900;
-  return Math.min(REDLINE * 1.02, Math.max(driven, speed < 5 ? slipping : IDLE));
-}
+/** The part of the sound that comes from the gearbox. */
+export const gearboxSound = (s: VehicleState, forward: number, throttle: number) => ({
+  rpm: engineRpm(forward, s.gear ?? 1, throttle),
+  shifting: (s.shift ?? 0) > 0,
+});
 
 export class DriveAudio {
   private readonly ctx = new AudioContext();
@@ -51,9 +42,7 @@ export class DriveAudio {
   private readonly rain: { f: BiquadFilterNode; g: GainNode };
   private readonly jet: { f: BiquadFilterNode; g: GainNode };
   private readonly noise: AudioBuffer;
-  private gear = 0;
-  private rpm = IDLE;
-  private shiftUntil = 0;
+  private rpm: number = ENGINE.idle;
   private hornAt: number;
 
   constructor() {
@@ -125,15 +114,10 @@ export class DriveAudio {
     const t = this.ctx.currentTime;
     const to = (p: AudioParam, v: number, tau = 0.06) => p.setTargetAtTime(v, t, tau);
     to(this.out.gain, active ? 0.5 : 0, 0.12);
-    const gear = pickGear(d.speed, this.gear);
-    if (gear !== this.gear) {
-      this.shiftUntil = t + 0.13;
-      this.gear = gear;
-    }
     // The flywheel has inertia: revs chase the gearbox instead of jumping.
-    this.rpm += (engineRpm(d.speed, this.gear, d.throttle) - this.rpm) * (1 - Math.exp(-dt * 9));
-    const load = t < this.shiftUntil ? 0.05 : d.throttle;
-    const rev = this.rpm / REDLINE;
+    this.rpm += (d.rpm - this.rpm) * (1 - Math.exp(-dt * 9));
+    const load = d.shifting ? 0.05 : d.throttle;
+    const rev = this.rpm / ENGINE.redline;
     for (const o of this.osc) to(o.frequency, this.rpm / 120, 0.03);
     to(this.engineTone.frequency, 160 + rev * 900 + load * (500 + rev * 1900), 0.05);
     to(this.engineGain.gain, 0.09 + rev * 0.1 + load * 0.17, 0.05);

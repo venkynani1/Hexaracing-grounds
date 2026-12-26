@@ -13,7 +13,7 @@ export const BEAT_EFFECTS: Record<BeatId, { text: string; durationMs?: number }>
   FUEL_CRISIS: { text: 'FUEL CRISIS — fuel prices ×1.5 at every station for 5 minutes.', durationMs: 5 * MIN },
   CLASSIFIED_ENVELOPE: { text: 'CLASSIFIED ENVELOPE — every Captain receives the same sealed power-up.' },
   ROUTE_LOCKDOWN: { text: 'ROUTE LOCKDOWN — a road is closed for 6 minutes. Every squad still has an open route.', durationMs: 6 * MIN },
-  MONSOON_PROTOCOL: { text: 'MONSOON PROTOCOL — heavy rain across the whole city. Grip −20% for everyone until 45:00.', durationMs: 8 * MIN },
+  MONSOON_PROTOCOL: { text: 'MONSOON PROTOCOL — heavy rain across the whole city. Grip −25% for everyone until 45:00.', durationMs: 8 * MIN },
   FINAL_RECRUITMENT_ALERT: { text: 'FINAL RECRUITMENT ALERT — the Hexaware Gate assessment opens at 50:00.' },
   TOTAL_REDLINE: { text: 'TOTAL REDLINE — every squad gets a full nitro refill. Push for the gate!' },
 };

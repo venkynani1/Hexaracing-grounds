@@ -144,7 +144,7 @@ export function Host() {
             <div className="card" data-testid="host-world">
               <h2>Director & world</h2>
               <p>
-                Weather: <b data-testid="host-weather">{world.rain ? 'Rain (grip −20%)' : 'Dry'}</b> · Fuel price ×{world.fuelPriceMul} · Closures:{' '}
+                Weather: <b data-testid="host-weather">{world.rain ? 'Rain (grip −25%)' : 'Dry'}</b> · Fuel price ×{world.fuelPriceMul} · Closures:{' '}
                 {world.closures.length ? world.closures.map((c) => c.label).join(', ') : 'none'}
               </p>
               <ul className="beats">

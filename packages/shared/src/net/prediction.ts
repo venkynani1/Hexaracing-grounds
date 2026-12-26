@@ -142,7 +142,7 @@ export class Predictor {
 }
 
 export function fromNet(c: NetCar): VehicleState {
-  return { x: c.x, z: c.z, heading: c.h, vx: c.vx, vz: c.vz, fuel: c.f, health: c.hp, tires: c.tr, nitro: c.ni };
+  return { x: c.x, z: c.z, heading: c.h, vx: c.vx, vz: c.vz, fuel: c.f, health: c.hp, tires: c.tr, nitro: c.ni, yaw: c.dy?.[0] ?? 0, gear: c.dy?.[1] ?? 1, shift: c.dy?.[2] ?? 0 };
 }
 
 export interface RemotePose {

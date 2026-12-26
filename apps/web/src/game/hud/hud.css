@@ -46,6 +46,9 @@
 .rh-speed-num { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; text-shadow: 0 2px 8px rgba(0, 0, 0, 0.6); margin-top: -6px; }
 .rh-speed-num b { font-size: 38px; font-weight: 900; font-style: italic; font-variant-numeric: tabular-nums; line-height: 1; }
 .rh-speed-num small { font-size: 9px; letter-spacing: 0.22em; color: rgba(255, 255, 255, 0.7); }
+/* gear, replaced by ABS / TC / ESC while that aid is working */
+.rh-speed-num i { position: absolute; top: 22px; font-size: 12px; font-weight: 800; font-style: normal; color: rgba(255, 255, 255, 0.85); }
+.rh-speed-num i.aid { font-size: 9px; top: 24px; letter-spacing: 0.08em; color: var(--amber, #ffb020); }
 .rh-bars { position: absolute; left: 50%; bottom: 4px; transform: translateX(-50%); display: flex; gap: 6px; }
 .rh-bar { display: flex; flex-direction: column; align-items: center; gap: 2px; font-size: 7.5px; letter-spacing: 0.1em; color: rgba(255, 255, 255, 0.7); }
 .rh-bar i { width: 26px; height: 3px; border-radius: 2px; background: rgba(255, 255, 255, 0.2); overflow: hidden; display: block; }

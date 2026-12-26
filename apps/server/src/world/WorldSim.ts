@@ -410,14 +410,14 @@ export class WorldSim {
     const car = this.cars.get(teamId);
     if (!car) return;
     car.held = { ...at, reason, until };
-    car.state = { ...car.state, x: at.x, z: at.z, heading: at.heading, vx: 0, vz: 0 };
+    car.state = { ...car.state, x: at.x, z: at.z, heading: at.heading, vx: 0, vz: 0, yaw: 0 };
   }
 
   release(teamId: string, at?: { x: number; z: number; heading: number }) {
     const car = this.cars.get(teamId);
     if (!car) return;
     car.held = null;
-    if (at) car.state = { ...car.state, x: at.x, z: at.z, heading: at.heading, vx: 0, vz: 0 };
+    if (at) car.state = { ...car.state, x: at.x, z: at.z, heading: at.heading, vx: 0, vz: 0, yaw: 0 };
     car.stuckMs = 0;
   }
 
@@ -474,7 +474,7 @@ export class WorldSim {
       s = Math.min(hi, s + 8);
       p = lanePoint(net, best.de, i % 2, s);
     }
-    car.state = { ...car.state, x: p.x, z: p.z, heading: p.heading, vx: 0, vz: 0 };
+    car.state = { ...car.state, x: p.x, z: p.z, heading: p.heading, vx: 0, vz: 0, yaw: 0 };
     car.stuckMs = 0;
     return true;
   }
@@ -505,7 +505,7 @@ export class WorldSim {
         this.checkCheckpoint(car);
         if (a.kind === 'escort' && a.s >= end) {
           car.auto = null;
-          car.state = { ...car.state, vx: 0, vz: 0 };
+          car.state = { ...car.state, vx: 0, vz: 0, yaw: 0 };
           if (!car.arrival) {
             car.arrival = { mode: 'escort', tick: this.tick };
             this.arrivals.push({ teamId: car.teamId, mode: 'escort', tick: this.tick });
@@ -521,7 +521,7 @@ export class WorldSim {
           car.lastInput = e.input;
         }
         car.ticksSinceInput = 0;
-        car.state = { ...car.state, x: car.held.x, z: car.held.z, heading: car.held.heading, vx: 0, vz: 0 };
+        car.state = { ...car.state, x: car.held.x, z: car.held.z, heading: car.held.heading, vx: 0, vz: 0, yaw: 0 };
         car.braking = false;
         if (car.held.reason === 'safe' && car.held.until !== undefined && this.simMs >= car.held.until) {
           car.held = null; // Driver safe-hold expires on its own (bounded)
@@ -545,7 +545,7 @@ export class WorldSim {
         if (car.ticksSinceInput > STALE_INPUT_TICKS) {
           // A held brake selects reverse near zero. A disconnected car must come to rest.
           const v=forwardSpeed(car.state);
-          if(Math.abs(v)<0.6)car.state={...car.state,vx:0,vz:0};
+          if(Math.abs(v)<0.6)car.state={...car.state,vx:0,vz:0,yaw:0};
           else this.drive(car,{...NEUTRAL_INPUT,brake:v>0?0.4:0},dt);
         }
         else if (car.ticksSinceInput > HOLD_TICKS) this.drive(car, car.lastInput, dt);

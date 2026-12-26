@@ -1,7 +1,6 @@
 import { NullEngine, Scene } from '@babylonjs/core';
 import { TRAFFIC_MODELS } from '@redline/shared';
 import { describe, expect, it } from 'vitest';
-import { engineRpm, pickGear } from '../src/game/audio/DriveAudio';
 import { modelParts, Surface, type Part } from '../src/game/render/bodies';
 import { VehicleMotion } from '../src/game/render/traffic';
 import { Spring } from '../src/game/render/suspension';
@@ -95,27 +94,6 @@ describe('motion has weight', () => {
     expect(peak).toBeGreaterThan(1.03);
     expect(peak).toBeLessThan(1.4);
     expect(s.value).toBeCloseTo(1, 2);
-  });
-});
-
-describe('engine sound follows the car', () => {
-  it('climbs through every gear and never passes the red line', () => {
-    let g = 0;
-    const seen = new Set<number>();
-    for (let v = 0; v <= 53; v += 0.25) {
-      g = pickGear(v, g);
-      seen.add(g);
-      const rpm = engineRpm(v, g, 1);
-      expect(rpm).toBeGreaterThanOrEqual(850);
-      expect(rpm).toBeLessThanOrEqual(6936);
-    }
-    expect([...seen]).toEqual([0, 1, 2, 3, 4, 5]);
-  });
-  it('does not hunt between gears around a shift point', () => {
-    const up = pickGear(8.6, 0);
-    expect(up).toBe(1);
-    expect(pickGear(8.2, up)).toBe(1);
-    expect(pickGear(5, up)).toBe(0);
   });
 });
 

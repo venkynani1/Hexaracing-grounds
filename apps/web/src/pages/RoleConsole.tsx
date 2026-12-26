@@ -62,7 +62,7 @@ export function RoleConsole({ view, token, elapsedMs, world }: { view: SquadView
       )}
       {world && (world.rain || world.closures.length > 0 || world.fuelPriceMul !== 1) && (
         <div className="hint world-line" data-testid="world-status">
-          {world.rain && '🌧 Rain: grip −20% · '}
+          {world.rain && '🌧 Rain: grip −25% · '}
           {world.closures.map((c) => `⛔ Closed: ${c.label} · `)}
           {world.fuelPriceMul !== 1 && `⛽ Fuel ×${world.fuelPriceMul}`}
         </div>

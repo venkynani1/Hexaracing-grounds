@@ -1,5 +1,5 @@
 import {DriveKit,assist} from './DriveKit';
-import { silentDrive } from './audio/DriveAudio';
+import { gearboxSound, silentDrive } from './audio/DriveAudio';
 import {routePlanner} from '../crew/route';
 import { useEffect, useRef, useState } from 'react';
 import {
@@ -30,7 +30,7 @@ import { api } from '../lib/api';
 import { drawMap, type MapDot } from './minimap';
 import { CAMERA_MODES, GameScene, type CameraMode, type Quality } from './scene';
 import { autoQuality } from './render/autoQuality';
-import { Announce, Arrow, MiniMap, Pedals, RaceClock, Speedo, Toast, Toasts } from './hud/Hud';
+import { Announce, Arrow, MiniMap, Pedals, RaceClock, Speedo, drivetrain, Toast, Toasts } from './hud/Hud';
 import './hud/hud.css';
 
 export type WorldFeed = Snapshot | MapMessage;
@@ -55,6 +55,8 @@ interface Hud {
   fuel: number;
   health: number;
   tires: number;
+  gear: string;
+  aid: string;
   nitro: number;
   nitroOn: boolean;
   fps: number;
@@ -203,7 +205,7 @@ export default function RacerView(props: RacerViewProps) {
         const st = pose.state;
         const fwd = forwardSpeed(st);
         const lat = st.vx * Math.cos(st.heading) - st.vz * Math.sin(st.heading);
-        sound.current = { speed: Math.abs(fwd), throttle: live ? lastInput.throttle : 0, slip: Math.abs(lat) + (lastInput.handbrake && fwd > 5 ? 3 : 0), nitro: lastInput.nitro && st.nitro > 0, rain: predictor.rain };
+        sound.current = { speed: Math.abs(fwd), throttle: live ? lastInput.throttle : 0, slip: Math.abs(lat) + (lastInput.handbrake && fwd > 5 ? 3 : 0), nitro: lastInput.nitro && st.nitro > 0, rain: predictor.rain, ...gearboxSound(st, fwd, live ? lastInput.throttle : 0) };
         game.updateMe({
           x: pose.x,
           z: pose.z,
@@ -262,6 +264,7 @@ export default function RacerView(props: RacerViewProps) {
           tires: s.tires,
           nitro: s.nitro,
           nitroOn: lastInput.nitro,
+          ...drivetrain(s, forwardSpeed(s)),
           fps: Math.round(game.engine.getFps()),
           scale: game.renderScale,
           released: predictor.released,
@@ -426,7 +429,7 @@ export default function RacerView(props: RacerViewProps) {
           Safe reset to lane
         </button>
       )}
-      <Speedo speed={hud?.speed ?? 0} nitro={hud?.nitro ?? 0} fuel={hud?.fuel ?? 0} health={hud?.health ?? 0} tires={hud?.tires ?? 0} nitroOn={hud?.nitroOn} />
+      <Speedo speed={hud?.speed ?? 0} nitro={hud?.nitro ?? 0} fuel={hud?.fuel ?? 0} health={hud?.health ?? 0} tires={hud?.tires ?? 0} nitroOn={hud?.nitroOn} gear={hud?.gear} aid={hud?.aid} />
       <Pedals input={inputRef.current} />
       {debug && (
         <div className="rh-debug mono">

@@ -419,6 +419,7 @@ export class WorldRoom {
       cs: c.course,
       cp: c.nextCp,
       hd: !!c.held || !!c.auto,
+      dy: [r4(s.yaw ?? 0), s.gear ?? 1, r2(s.shift ?? 0)],
       au: c.auto?.kind ?? '',
     };
   }

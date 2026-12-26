@@ -2,6 +2,22 @@
 
 Update this at the end of every session: what runs, what's tested, what's next, open risks.
 
+## 2026-12-26 — Realism, stage 3: car physics
+
+- New two-axle car model: six-speed automatic with a torque curve, weight shift, separate front and rear grip, ABS, traction
+  and stability control, own character per car. Figures, sources and what is left out: `docs/PHYSICS.md`.
+- 100-0 km/h is now 34 m dry and 44 m wet (was 25.9 and 29.4). Rain takes 25 % of the grip (was 20 %).
+- Gear and ABS/TC/ESC show on the speedometer; the engine sound follows the real gearbox. `NetCar.dy` carries the yaw
+  rate, gear and shift time so phone prediction matches the server.
+- Balance: every route is within 1 % of its stored reference time and all cars within 0.3 %, so the map is unchanged. An
+  engine tune now also helps on a slippery launch, otherwise the Engineer's reward did nothing there.
+- Browser tests: the lobby spec now closes its pages. Four of them kept rendering the finale and pushed the landmark test
+  past its 180 s limit on slower CI machines.
+- Test conditions changed, not limits: the wet/dry turn compares equal entry speeds, and the overtake script runs 2 s longer.
+- Verified: 227/227 unit and integration tests (one needed that longer script, then passed), 4/4 timing benchmarks,
+  11/11 Playwright tests, typecheck, build. NOT driven on a real phone, so the feel still needs a person's opinion.
+- Not done: tyre temperature and pressure, engine note per car, suspension in the physics.
+
 ## 2026-12-26 — Realism, stage 2: traffic vehicles
 
 - 50 original models at real sizes (6 hatchbacks, 5 sedans, 5 SUVs, 4 vans, 8 motorcycles, 5 scooters, 4 city buses,

@@ -17,6 +17,7 @@ export function tune(p: VehicleParams, mode: Tune = 'Road'): VehicleParams {
   return {
     ...p,
     engineAccel: p.engineAccel * m.accel,
+    traction: (p.traction ?? 1) * Math.max(1, m.accel),
     grip: p.grip * m.grip,
     latLimit: p.latLimit * m.grip,
     fuelFactor: m.fuel,

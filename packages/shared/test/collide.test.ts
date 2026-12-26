@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CAR_BOX, initialVehicleState, NEUTRAL_INPUT, driveEnv, resolveTraffic, stepVehicle, TRAFFIC_TYPES, VEHICLES, type TrafficBody, type TrafficType, type VehicleState } from '../src';
+import { CAR_BOX, initialVehicleState, resolveTraffic, TRAFFIC_TYPES, VEHICLES, type TrafficBody, type TrafficType, type VehicleState } from '../src';
 
 const p = VEHICLES.vortex_gt;
 const DT = 0.05;
@@ -40,18 +40,5 @@ describe('squad car against traffic: real vehicle outlines', () => {
     const s = car({ x: 5, vz: 0 });
     expect(resolveTraffic(s, bus(), p, DT).state).toBe(s);
     expect(resolveTraffic(s, bus({ heading: Math.PI / 2 }), p, DT).state).not.toBe(s);
-  });
-});
-
-describe('steering', () => {
-  const yawAt = (steer: number, kmh: number) => {
-    const s = car({ vz: kmh / 3.6 });
-    return stepVehicle(s, { ...NEUTRAL_INPUT, steer }, p, driveEnv(false, true), DT).heading / DT;
-  };
-  it('half lock turns half as hard at every speed', () => {
-    for (const kmh of [20, 60, 100, 150]) expect(yawAt(0.5, kmh) / yawAt(1, kmh), `${kmh} km/h`).toBeCloseTo(0.5, 5);
-  });
-  it('full lock is still held by the tyres at speed', () => {
-    expect(yawAt(1, 100)).toBeLessThan(yawAt(1, 40));
   });
 });

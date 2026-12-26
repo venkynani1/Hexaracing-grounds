@@ -65,15 +65,16 @@ describe('vehicle model', () => {
 
   it('rain reduces grip: wider turn and longer braking', () => {
     const rain = driveEnv(true, true);
-    expect(rain.gripMul).toBeCloseTo(0.8);
+    expect(rain.gripMul).toBeCloseTo(0.75);
     const turn = (env: typeof dry) => {
-      let s = run(initialVehicleState(0, 0, 0), { throttle: 1 }, 5, env);
+      // Same entry speed in both: a wet launch is slower, and a slower car turns tighter.
+      let s = run(initialVehicleState(0, 0, 0), { throttle: 1 }, 5);
       s = run(s, { throttle: 1, steer: 1 }, 1.5, env);
       return s.heading;
     };
     expect(turn(rain)).toBeLessThan(turn(dry));
     const stopDist = (env: typeof dry) => {
-      let s = run(initialVehicleState(0, 0, 0), { throttle: 1 }, 5, env);
+      let s = run(initialVehicleState(0, 0, 0), { throttle: 1 }, 5);
       const z0 = s.z;
       for (let i = 0; i < 400 && forwardSpeed(s) > 0.3; i++) s = stepVehicle(s, { ...NEUTRAL_INPUT, brake: 1 }, p, env, DT);
       return s.z - z0;
