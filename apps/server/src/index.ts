@@ -12,25 +12,9 @@ if (!config.databaseUrl) console.warn(`[server] DATABASE_URL not set — using e
 
 console.log(`[server] database: ${db.kind === 'postgres' ? 'PostgreSQL (DATABASE_URL)' : 'embedded PGlite'}`);
 let server: BuiltServer;
-let restarting = false;
-/** Host changed the city before START: rebuild the ONE world on the stored map, same process, same port. */
-async function restart() {
-  if (restarting) return;
-  restarting = true;
-  try {
-    console.log('[server] city changed by host — rebuilding the world');
-    await server.close();
-    await boot();
-  } catch (e) {
-    console.error('[server] rebuild after city change failed — exiting so the supervisor/host restarts it', e);
-    process.exit(1);
-  } finally {
-    restarting = false;
-  }
-}
 async function boot() {
-  server = await buildServer({ config, db, restart: () => void restart() });
-  if (process.env.REDLINE_WEB_ROOT) attachBundle(server.app, process.env.REDLINE_WEB_ROOT);
+  server = await buildServer({ config, db });
+  if(process.env.REDLINE_WEB_ROOT)attachBundle(server.app,process.env.REDLINE_WEB_ROOT);
   const url = await server.listen();
   console.log(`[server] CODE REDLINE world ${server.room.roomId} (event ${server.eventId}) listening on ${url}`);
 }

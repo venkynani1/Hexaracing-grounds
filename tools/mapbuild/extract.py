@@ -2,7 +2,7 @@
 Extract a city's road network + reference features from an OpenStreetMap PBF.
 Data © OpenStreetMap contributors, available under the Open Database License (ODbL 1.0).
 
-Usage: python3 tools/mapbuild/extract.py <tamil_nadu.osm.pbf> <out.json> [chennai|coimbatore]
+Usage: python3 tools/mapbuild/extract.py <tamil_nadu.osm.pbf> <out.json> [chennai]
 """
 import json
 import re
@@ -28,29 +28,8 @@ FEATURE_PATTERNS = {
     'mahabalipuram': re.compile(r'^(mahabalipuram|mamallapuram)', re.I),
     'siruseri': re.compile(r'^siruseri', re.I),
 }
-# Coimbatore edition — destination: Hexaware at India Land Tech Park (CHIL SEZ), Saravanampatti / Keeranatham.
 CITIES = {
     'chennai': {'bbox': BBOX, 'patterns': FEATURE_PATTERNS, 'pins': set()},
-    'coimbatore': {
-        'bbox': (10.90, 76.80, 11.34, 77.16),  # Podanur … Mettupalayam, Vadavalli … Sulur
-        'patterns': {
-            'hexaware': re.compile(r'hexaware', re.I),
-            'india_land': re.compile(r'(india ?land|chil[ -]?sez|kgisl)', re.I),
-            'gandhipuram': re.compile(r'^gandhipuram', re.I),
-            'coimbatore_junction': re.compile(r'^coimbatore (junction|main)', re.I),
-            'airport': re.compile(r'^coimbatore international airport', re.I),
-            'ukkadam': re.compile(r'^ukkadam', re.I),
-            'thudiyalur': re.compile(r'^thudiyalur', re.I),
-            'sulur': re.compile(r'^sulur', re.I),
-            'mettupalayam': re.compile(r'^mettupalayam', re.I),
-            'singanallur': re.compile(r'^singanallur', re.I),
-            'annur': re.compile(r'^annur', re.I),
-            'saravanampatti': re.compile(r'^saravanampatti', re.I),
-            'keeranatham': re.compile(r'^keeranatham', re.I),
-        },
-        # Exact OSM elements always kept (same ids the Hexa Battlegrounds Coimbatore map was verified against).
-        'pins': {'w171990123', 'w236700279', 'w28927870', 'n295998158', 'n247429168', 'n249984401', 'n1450492159', 'n1829464870'},
-    },
 }
 PINS = set()
 KEEP_FEATURE_TAGS = ('place', 'railway', 'office', 'landuse', 'amenity', 'building', 'public_transport', 'highway', 'tourism', 'historic')

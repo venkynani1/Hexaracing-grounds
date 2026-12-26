@@ -19,8 +19,7 @@ export interface ServerConfig {
   trafficCount: number;
   /** Rehearsal/test only: allow POST /api/host/warp. Never enable on event day. */
   allowTimeWarp: boolean;
-  /** 'chennai' (OSM-derived, default), 'coimbatore' (OSM-derived, Coimbatore edition) or 'test' (synthetic grid for unit tests). */
-  map: 'chennai' | 'coimbatore' | 'test';
+  map: 'chennai' | 'test';
 }
 
 /** Dev/test default — public in the repository, so never valid for a production event. */
@@ -55,7 +54,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
     directorIntervalMs: 250,
     countdownMs: Number(env.COUNTDOWN_MS ?? BALANCE.countdownMs),
     releaseAtMs: Number(env.RELEASE_AT_MS ?? BALANCE.releaseAtMs),
-    trafficCount: Number(env.TRAFFIC_AGENTS ?? (env.MAP === 'test' ? BALANCE.trafficAgents : env.MAP === 'coimbatore' ? BALANCE.trafficAgentsCoimbatore : BALANCE.trafficAgentsChennai)),
+    trafficCount: Number(env.TRAFFIC_AGENTS ?? (env.MAP === 'test' ? BALANCE.trafficAgents : BALANCE.trafficAgentsChennai)),
     allowTimeWarp: env.ALLOW_TIME_WARP === 'true',
     map: parseMap(env.MAP),
   };
@@ -64,6 +63,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
 /** An unknown MAP value must stop the server: silently falling back would run the event in the wrong city. */
 function parseMap(v: string | undefined): ServerConfig['map'] {
   if (v === undefined || v === '' || v === 'chennai') return 'chennai';
-  if (v === 'coimbatore' || v === 'test') return v;
-  throw new Error(`MAP must be chennai, coimbatore or test (got "${v}")`);
+  if (v === 'test') return v;
+  throw new Error(`MAP must be chennai or test (got "${v}")`);
 }

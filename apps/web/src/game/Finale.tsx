@@ -120,8 +120,6 @@ export default function Finale(props: {
             style={{ width: '100%', height: 32 }}
             controls
             preload="metadata"
-            // The cue is not in the repository until its licence is recorded in docs/ASSETS.md: hide the empty player.
-            onError={(e) => (e.currentTarget.hidden = true)}
             src="/assets/final.mp3"
           />
           {mine && props.player && (

@@ -28,6 +28,7 @@ Map data (© OpenStreetMap contributors, ODbL 1.0) is documented separately in `
 | Grass Pack #01 | vegetation | Nobiax / Yughues | [CC0-1.0](https://creativecommons.org/publicdomain/zero/1.0/) | https://opengameart.org/content/grass-pack-01 | OBJ→GLB, TGA→WebP, scaled. | Grass tufts on verges and median edges. |
 | 3TD Tropical Environment Pack v2.0 (Ceiba/ficus, Copal, Cecropia, palms, banana) | vegetation | Ron Kapaun / 3 Tier Digital Studios | [CC0-1.0](https://creativecommons.org/publicdomain/zero/1.0/) | https://opengameart.org/content/3td-tropical-environment-pack-v20 | COLLADA→GLB (assimp), textures re-linked from the pack, scaled to real heights, merged bark/leaf, LOD1 + runtime impostor LOD2. | Ficus/rain-tree-like roadside trees, broadleaf trees, additional palms. |
 | 3D Bus | vehicle | ajanhallinta | [CC0-1.0](https://creativecommons.org/publicdomain/zero/1.0/) | https://opengameart.org/content/3d-bus | OBJ→GLB (assimp), Z-up→Y-up, front aligned to +Z, scaled to the shared-sim bus footprint (11 × 2.5 m), body repainted in a generic city livery (no operator branding), LOD1 simplified. | Not in default traffic (rejected as too primitive); `/slice?bus=1` comparison only. |
+| Victory music (`final.mp3`) | audio | Not recorded | Used with permission: Nanii, the event owner, confirmed on 26 Dec 2026 that it may be shared here | Supplied with the four-player source | None | Championship screen. |
 
 ## Original (made for this project, no third-party licence)
 

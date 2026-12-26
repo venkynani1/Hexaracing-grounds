@@ -17,7 +17,6 @@ STATE="$HOME/.redline"; mkdir -p "$STATE"
 if [ -n "${EVENT_NAME:-}" ]; then printf '%s' "$EVENT_NAME" > "$STATE/event-name"
 elif [ -s "$STATE/event-name" ]; then EVENT_NAME="$(cat "$STATE/event-name")"; fi
 [ -n "${EVENT_NAME:-}" ] && export EVENT_NAME && echo "[redline] event name: $EVENT_NAME"
-# The city (MAP=chennai | coimbatore) is remembered PER EVENT NAME, so a restart keeps the event on its own map.
 # The server refuses to start an existing event on a different map.
 MAPFILE="$STATE/map-$(printf '%s' "${EVENT_NAME:-default}" | tr -c 'A-Za-z0-9' '_')"
 if [ -n "${MAP:-}" ]; then printf '%s' "$MAP" > "$MAPFILE"

@@ -2,6 +2,12 @@
 
 Update this at the end of every session: what runs, what's tested, what's next, open risks.
 
+## 2026-12-26 — Chennai only; victory music added
+
+- The second city was removed at Nanii's request: map, host city choice, server rebuild, map tools, docs and tests.
+  An old event stored on that map now stops the server with a clear error instead of moving to Chennai.
+- `final.mp3` ships with the owner's permission (docs/ASSETS.md).
+
 ## 2026-12-26 — Realism, stage 1
 
 - Look: weathered road, kerb and wall surfaces, puddles, monsoon and night skies (the sky photo was upside down), softer
@@ -19,43 +25,6 @@ Update this at the end of every session: what runs, what's tested, what's next, 
 - Not changed: car against car still uses circles (the anti-ramming rules are tuned on them). Braking is still too
   strong for real life (100–0 km/h in 25.9 m dry, 29.4 m wet); recalibrating it is part of the physics stage.
 - Next: traffic models with turning wheels and working lights, then gearbox and tyre physics, roads and shopfronts.
-
-## 2026-12-01 — Host chooses the city (Chennai / Coimbatore) before START; merged
-
-- `/host` has a "City for this event" card. `POST /api/host/city` (host key, REGISTRATION_OPEN only) saves the city
-  with the event, clears squads' start picks, audit-logs `host.city_change`, and the server rebuilds its one world on
-  that map in the same process and port. The stored city wins over `MAP` on every later boot. Locked after START.
-- Verified: 136/136 unit/integration tests (new: options, auth, invalid city, rebuild, cleared picks, same session
-  picks a Coimbatore start, lock at START); typecheck + web build clean; real server process switched
-  Chennai → Coimbatore → Chennai over HTTP with a squad registered (squad and session survived, same port).
-- NOT verified: the city card in a real browser (no browser here; no e2e for it yet), phones reconnecting through a
-  switch, a switch on the Codespace/Neon deployment. Do the switch BEFORE squads register where possible.
-- Merged `coimbatore-edition` into the work branch and `main`. Not deployed by this session.
-
-## 2026-12-01 — Coimbatore edition (`MAP=coimbatore`)
-
-- Second city on the same engine, modelled on Hexa Battlegrounds' Operation Coimbatore (same OSM elements). Destination
-  anchored on OSM way 171990123 "KGISL India Land" (India Land Tech Park); OSM has no "Hexaware" element there, so the
-  office position inside the campus is not surveyed. Full notes: `docs/COIMBATORE.md`.
-- Map: 21,347 nodes / 22,278 edges, scale 95.6 %, 7 verified starts (Gandhipuram, Coimbatore Junction, Airport, Ukkadam,
-  Thudiyalur, Sulur, Mettupalayam), courses 29.3–30.1 min for the reference car, 11 stations at real OSM fuel positions,
-  65 area names, 162 signs. New: backtrack limit for normalised courses, via-only places, junction-free spawn grids.
-- Server: `MAP` validated; an event can never change city; Chennai and Coimbatore events can share a database (start
-  catalogue no longer disabled across cities; other cities' codes refused). City text comes from `cityLabels()`.
-- Tests: unit/integration 135/135 (12 new in `coimbatore.test.ts`), typecheck clean, web build OK (Coimbatore chunk
-  842 KB / 270 KB gzip). One run of the full suite had `m7` letter-PDF text check fail once and pass on re-run and in
-  the next full run (not reproduced; watch in CI).
-- Isolated 120-player event on the Coimbatore map (`eventtest.ts --map coimbatore --no-live-check`, 30×4, 20 race
-  minutes, PGlite, build container): every check PASS except "live event untouched" = NOT RUN by design. 0 unplanned
-  disconnects, one world every sample, tick p99 worst 10.1 ms, loop delay p99 19.1 ms, RSS peak 812 MB, RTT p99 9 ms,
-  racer snapshots p50 50 / p99 58 ms, reconnection storm p95 644 ms, restart 3.0 s downtime with identical standings,
-  leaderboard = independent SQL, 109 checkpoint passes, L3–L4 actions all landed. (The container was suspended once
-  mid-run; one bandwidth sample is invalid.)
-- NOT run: Playwright e2e (no browser available in the build env — runs in GitHub Actions), perf suite
-  (`npm run test:perf`), any real phone on the Coimbatore map, any deployment. Nothing was deployed; the live
-  Chennai event/server were not touched.
-- Next: phone check `/test-drive?map=coimbatore&auto=1&bench=180&q=medium`; rehearsal on a `… TEST` event with
-  `MAP=coimbatore`; decide server host + venue network for Coimbatore; optional Coimbatore landmarks/question bank.
 
 ## 2026-11-22 — Event readiness: seed guard, venue join limit, checklist, report
 

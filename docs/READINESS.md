@@ -42,14 +42,3 @@ Every PASS below has a test or a recorded measurement; nothing is claimed from i
 - Approved Hexaware logo/branding (needs approved source files).
 - Tamil-script signage (no verified transliteration source; English OSM names used).
 
-## Coimbatore edition (added 2026-12-01)
-Verdict: **software ready for rehearsal, NOT YET GO.** Same engine and same four owner actions as above, plus:
-| Area | Evidence | Status |
-|---|---|---|
-| Coimbatore map, starts, courses, signs, isolation from Chennai | 12 tests in `coimbatore.test.ts`; full suite 135/135 | PASS |
-| 120 players, one world, full event on the Coimbatore map | isolated run: tick p99 10.1 ms, 0 unplanned disconnects, restart + storm recovered, leaderboard = SQL | PASS |
-| Browser tests on this build | not run here (no browser); GitHub Actions on push | PENDING |
-| Real phone on the Coimbatore map | none yet | **BLOCKING** |
-| Rehearsal with people in Coimbatore (network, host machine) | none yet | **BLOCKING** |
-Details and limits: `docs/COIMBATORE.md`.
-

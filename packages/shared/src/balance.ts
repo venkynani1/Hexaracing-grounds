@@ -12,8 +12,6 @@ export const BALANCE = {
   trafficAgents: 100,
   /** Chennai: traffic spread along all course corridors (~200 km). */
   trafficAgentsChennai: 500,
-  /** Coimbatore: same density per corridor-km as Chennai (courses total ≈ 205 km). */
-  trafficAgentsCoimbatore: 500,
   /** Route normalisation target: reference-car time for every course (s). Players with traffic, signals and
    *  pit stops are expected to take ~1.3–1.5× this, landing near the 50:00 gate. */
   courseTargetS: 30 * 60,

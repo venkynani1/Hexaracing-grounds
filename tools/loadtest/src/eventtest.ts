@@ -21,7 +21,6 @@ import { mkdirSync, writeFileSync, appendFileSync, readdirSync, existsSync } fro
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chennaiMap } from '@redline/shared/map/chennai';
-import { coimbatoreMap } from '@redline/shared/map/coimbatore';
 import { coursePolyline, deriveTotals, forwardSpeed, wrapAngle, type ScoringCategory, type SessionResponse, type Standing } from '@redline/shared';
 import { Bot, registerFullSquad, rejoin, percentile, type FullSquad } from './bot';
 
@@ -31,7 +30,7 @@ for (let i = 2; i < process.argv.length; i++) if (process.argv[i]!.startsWith('-
 const LIVE_URL = (args.get('live-url') ?? '').replace(/\/$/, '');
 const NO_LIVE = args.get('no-live-check') === 'true'; // harness self-test only: live check is reported NOT RUN (= FAIL)
 const SQUADS = Number(args.get('squads') ?? 30);
-const CITY = args.get('map') === 'coimbatore' ? 'coimbatore' : 'chennai'; // --map coimbatore runs the Coimbatore edition
+const CITY = 'chennai';
 const RACE_MIN = Number(args.get('race-minutes') ?? 20);
 const PORT = Number(args.get('port') ?? 2701);
 const STORM_AT = Number(args.get('storm-at-min') ?? Math.min(8, RACE_MIN / 2));
@@ -203,7 +202,7 @@ async function main() {
   check('host START', ['COUNTDOWN', 'LIVE'].includes(start.clock?.status), start.clock?.status, 'COUNTDOWN/LIVE');
 
   /* 4. racing: real input protocol at 20 Hz, pursuit along each squad's real course */
-  const map = CITY === 'coimbatore' ? coimbatoreMap() : chennaiMap();
+  const map = chennaiMap();
   const paths = new Map<Client, { pts: ReturnType<typeof coursePolyline>; i: number }>();
   let tick = 0;
   let driving = true;

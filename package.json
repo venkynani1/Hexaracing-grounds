@@ -31,8 +31,6 @@
     "test:perf": "vitest run --config vitest.perf.config.ts",
     "assets:fetch": "npm run fetch -w @redline/assets",
     "assets:build": "npm run build -w @redline/assets",
-    "map:extract:cbe": "python3 tools/mapbuild/extract.py tools/mapbuild/data/raw/tamil_nadu.osm.pbf tools/mapbuild/data/raw/coimbatore-extract.json coimbatore && python3 tools/mapbuild/places.py tools/mapbuild/data/raw/tamil_nadu.osm.pbf tools/mapbuild/data/raw/coimbatore-places.json coimbatore",
-    "map:build:cbe": "npm run build -w @redline/mapbuild -- coimbatore && npm run places -w @redline/mapbuild -- coimbatore",
     "portable": "node tools/build-release.mjs"
   },
   "devDependencies": {

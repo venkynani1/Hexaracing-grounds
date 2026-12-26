@@ -24,7 +24,7 @@ async function req<T>(method: string, path: string, body?: unknown, headers: Rec
 }
 
 export const api = {
-  event: () => req<{ practice?:boolean,eventName: string; clock: ClockState; registrationOpen: boolean; map: 'test' | 'chennai' | 'coimbatore'; worldSeed: string }>('GET', '/api/event'),
+  event: () => req<{ practice?:boolean,eventName: string; clock: ClockState; registrationOpen: boolean; map: 'test' | 'chennai'; worldSeed: string }>('GET', '/api/event'),
   standings: () => req<{ final: boolean; standings: import('@redline/shared').Standing[] }>('GET', '/api/standings'),
   /** Fetch the player's PDF with their bearer token and trigger a browser download. */
   downloadLetter: async (token: string) => {
@@ -84,16 +84,9 @@ export const api = {
     start: (key: string, force = false) => req<{ clock: ClockState }>('POST', '/api/host/start', { force }, { 'x-host-key': key }),
     pause: (key: string) => req<{ clock: ClockState }>('POST', '/api/host/pause', {}, { 'x-host-key': key }),
     resume: (key: string) => req<{ clock: ClockState }>('POST', '/api/host/resume', {}, { 'x-host-key': key }),
-    city: (key: string) => req<HostCity>('GET', '/api/host/city', undefined, { 'x-host-key': key }),
-    setCity: (key: string, city: string) => req<{ ok: true; city: string; changed: boolean; restarting: boolean }>('POST', '/api/host/city', { city }, { 'x-host-key': key }),
   },
 };
 
-export interface HostCity {
-  city: 'test' | 'chennai' | 'coimbatore';
-  canChange: boolean;
-  options: { id: 'chennai' | 'coimbatore'; name: string; route: string }[];
-}
 
 export interface SubmitResult {
   correct: boolean;

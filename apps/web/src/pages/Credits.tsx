@@ -17,9 +17,7 @@ export function Credits() {
         classes, lanes, one-way flags, signals, verified start locations and courses) is made available under the ODbL as well.
       </p>
       <p>
-        The Coimbatore edition uses the same Tamil Nadu extract (file dated 29 Nov 2026) and is shown at a <b>uniform 96% scale</b>; its
-        destination is anchored on the OpenStreetMap campus outline “KGISL India Land” (India Land Tech Park) — the office position inside the
-        campus is not surveyed. Chennai is shown at a <b>uniform 85% scale</b> so the 60-minute event fits; relative geography is preserved. Not every lane,
+        Chennai is shown at a <b>uniform 85% scale</b> so the 60-minute event fits; relative geography is preserved. Not every lane,
         building or structure is geographically exact. Building placement is procedural (shared with the server's collision); buildings are not real-world replicas.
       </p>
       <h2>3D assets &amp; textures</h2>
@@ -33,6 +31,7 @@ export function Credits() {
         <li>Sky &amp; lighting: “Kloofendal 48d Partly Cloudy (Pure Sky)” by Greg Zaal &amp; Jarod Guest — Poly Haven, CC0.</li>
         <li>Asphalt, pavers, concrete, grass textures and the concrete road barrier: Poly Haven (Dimitrios Savva, Charlotte Baglioni, Rob Tuytel, Amal Kumar), CC0.</li>
         <li>Building facades: ambientCG (Facade001, Facade006, Facade018A, Facade019A), CC0.</li>
+        <li>Victory music: supplied by the event owner, used with permission.</li>
         <li>Everything else (street lights, palms, kerb paint, signals, fuel stations, buses, trucks, bikes, HUD) is original. Full inventory: docs/ASSETS.md.</li>
       </ul>
       <h2>Software</h2>

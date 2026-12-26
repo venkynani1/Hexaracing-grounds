@@ -11,7 +11,7 @@ import { AREA_RADIUS_M, AreaIndex, coursePolyline, decodeMap, nearestEdge, type 
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
 const CITY = process.argv[2] ?? 'chennai';
-const DEST_LABEL = CITY === 'coimbatore' ? 'Hexaware · India Land' : 'Hexaware · Siruseri';
+const DEST_LABEL = 'Hexaware · Siruseri';
 const RAW = path.join(ROOT, `tools/mapbuild/data/raw/${CITY}-places.json`);
 const MAP = path.join(ROOT, `packages/shared/src/map/${CITY}.map.json`);
 const OUT = path.join(ROOT, `packages/shared/src/map/${CITY}.places.json`);
