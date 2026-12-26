@@ -1,4 +1,5 @@
 import {DriveKit,assist} from './DriveKit';
+import { sirenLevel } from './render/traffic';
 import { gearboxSound, silentDrive } from './audio/DriveAudio';
 import {routePlanner} from '../crew/route';
 import { useEffect, useRef, useState } from 'react';
@@ -205,7 +206,7 @@ export default function RacerView(props: RacerViewProps) {
         const st = pose.state;
         const fwd = forwardSpeed(st);
         const lat = st.vx * Math.cos(st.heading) - st.vz * Math.sin(st.heading);
-        sound.current = { speed: Math.abs(fwd), throttle: live ? lastInput.throttle : 0, slip: Math.abs(lat) + (lastInput.handbrake && fwd > 5 ? 3 : 0), nitro: lastInput.nitro && st.nitro > 0, rain: predictor.rain, ...gearboxSound(st, fwd, live ? lastInput.throttle : 0) };
+        sound.current = { speed: Math.abs(fwd), throttle: live ? lastInput.throttle : 0, slip: Math.abs(lat) + (lastInput.handbrake && fwd > 5 ? 3 : 0), nitro: lastInput.nitro && st.nitro > 0, rain: predictor.rain, ...gearboxSound(st, fwd, live ? lastInput.throttle : 0), siren: sound.current.siren };
         game.updateMe({
           x: pose.x,
           z: pose.z,
@@ -245,7 +246,9 @@ export default function RacerView(props: RacerViewProps) {
             target: jam ? undefined : wpNode,
           });
       }
-      game.updateTraffic(traffic.sample(serverNow));
+      const around = traffic.sample(serverNow);
+      game.updateTraffic(around);
+      if (pose) sound.current.siren = sirenLevel(around, pose.x, pose.z);
       game.updateSignals(lastSnap.simMs + (live ? now - lastSnap.at : 0));
       game.setClosures(propsRef.current.world?.closures ?? []);
       game.setDusk(((clock?.elapsedMs??0)/60000-25)/24);

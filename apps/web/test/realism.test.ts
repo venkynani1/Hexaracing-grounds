@@ -20,7 +20,7 @@ function extent(parts: Part[]) {
 
 describe('traffic bodies match what you can hit', () => {
   const scene = new Scene(new NullEngine());
-  const HEIGHT: Record<string, [number, number]> = { hatch: [1.35, 1.75], sedan: [1.4, 1.65], suv: [1.55, 1.95], van: [1.75, 2.2], bike: [1.4, 1.75], scooter: [1.4, 1.75], bus: [2.5, 3.65], truck: [1.7, 3.7], auto: [1.6, 1.85] };
+  const HEIGHT: Record<string, [number, number]> = { hatch: [1.35, 1.75], sedan: [1.4, 1.65], suv: [1.55, 1.95], van: [1.75, 2.2], bike: [1.4, 1.75], scooter: [1.4, 1.75], bus: [2.5, 3.65], truck: [1.7, 3.7], auto: [1.6, 1.85], ambulance: [2.3, 2.7] };
   const all = Object.values(TRAFFIC_MODELS).flat();
   it.each(all.map((m) => [m.key, m] as const))('%s: real height, on the ground, inside its collision outline, light enough for phones', (key, m) => {
     const parts = modelParts(scene, m);

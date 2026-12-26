@@ -2,6 +2,22 @@
 
 Update this at the end of every session: what runs, what's tested, what's next, open risks.
 
+## 2026-12-26 — Realism, stage 4: smarter traffic
+
+- Two-wheelers ride between lanes (or along the kerb on single lanes) past queues; city buses call at bus stops; autos pull
+  over for passengers; drivers are careful, normal or impatient by vehicle id; traffic follows a moving squad car instead of
+  braking as if it stood still.
+- Traffic is denser where junctions are dense. An evening rush runs from minute 17 to minute 47 of the event, the same for
+  every squad; vehicles join and leave only 420 m or more from every player.
+- Three ambulances in the city: traffic slows and moves to the kerb, they cross red lights slowly, with lights and a siren.
+- Fixed an older fault: in a 10-minute run on the Chennai map 51 of 500 vehicles had been standing for over 90 s and vehicles
+  overlapped in 2.6 % of checked pairs. Now 0 and 0.2 %. Junctions are kept clear and opposing drivers take turns.
+- Mix changed to more two-wheelers (20 % → 35 %). They are 79 % of registered vehicles in Chennai (Down To Earth), but that
+  is registrations, not a road count, so our share is a judgement. Peak vehicle count 500 → 560.
+- Verified: 237/237 unit and integration tests, 4/4 timing benchmarks (30 cars + 500 traffic: tick p99 3.9 ms of 10), 11/11
+  Playwright, typecheck, build. Software renderer, median FPS: low 30.5 → 28.9, medium 12.8 → 11.7. NOT run on a real phone.
+- Not done: bus shelters to stand at (streets stage), drivers differing by district, pedestrians.
+
 ## 2026-12-26 — Realism, stage 3: car physics
 
 - New two-axle car model: six-speed automatic with a torque curve, weight shift, separate front and rear grip, ABS, traction

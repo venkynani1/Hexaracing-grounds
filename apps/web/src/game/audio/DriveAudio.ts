@@ -3,7 +3,7 @@
  *  - engine: firing-order harmonics that follow rpm through six gears, brighter and louder under load, with a cut on shifts
  *  - tyres: road roar with speed, squeal with sideways slip, hiss on a wet road
  *  - air: wind with speed squared, nitro jet
- *  - street: low city rumble, rain, and the occasional two-tone horn somewhere in the traffic
+ *  - street: an ambulance's siren when one is near, low city rumble, rain, and the occasional two-tone horn somewhere in the traffic
  * Everything is driven by what the car is actually doing. Sound never affects the game.
  */
 import { ENGINE, engineRpm, type VehicleState } from '@redline/shared';
@@ -20,8 +20,10 @@ export interface DriveSound {
   /** engine speed and gear change straight from the car's own gearbox */
   rpm: number;
   shifting: boolean;
+  /** 0–1: how close an ambulance is */
+  siren: number;
 }
-export const silentDrive = (): DriveSound => ({ speed: 0, throttle: 0, slip: 0, nitro: false, rain: false, rpm: ENGINE.idle, shifting: false });
+export const silentDrive = (): DriveSound => ({ speed: 0, throttle: 0, slip: 0, nitro: false, rain: false, rpm: ENGINE.idle, shifting: false, siren: 0 });
 
 /** The part of the sound that comes from the gearbox. */
 export const gearboxSound = (s: VehicleState, forward: number, throttle: number) => ({
@@ -41,6 +43,7 @@ export class DriveAudio {
   private readonly wet: { f: BiquadFilterNode; g: GainNode };
   private readonly rain: { f: BiquadFilterNode; g: GainNode };
   private readonly jet: { f: BiquadFilterNode; g: GainNode };
+  private readonly siren: { o: OscillatorNode; g: GainNode };
   private readonly noise: AudioBuffer;
   private rpm: number = ENGINE.idle;
   private hornAt: number;
@@ -84,6 +87,14 @@ export class DriveAudio {
     this.wet = this.layer('highpass', 2600, 0.3);
     this.rain = this.layer('bandpass', 5200, 0.35);
     this.jet = this.layer('bandpass', 1500, 0.8);
+    // A wailing siren, muffled a little as if from down the road.
+    const wail = c.createOscillator();
+    wail.type = 'square';
+    const wailGain = c.createGain();
+    wailGain.gain.value = 0;
+    wail.connect(this.filter('lowpass', 1500, 0.6)).connect(wailGain).connect(this.out);
+    wail.start();
+    this.siren = { o: wail, g: wailGain };
     const city = this.layer('lowpass', 130, 0.3);
     city.g.gain.value = 0.09;
     this.hornAt = c.currentTime + 3;
@@ -133,6 +144,8 @@ export class DriveAudio {
     to(this.wet.g.gain, d.rain ? Math.min(0.2, v * 0.007) : 0);
     to(this.rain.g.gain, d.rain ? 0.11 : 0, 0.5);
     to(this.jet.g.gain, d.nitro ? 0.4 : 0, 0.05);
+    to(this.siren.g.gain, d.siren * 0.09, 0.15);
+    to(this.siren.o.frequency, 900 - 330 * Math.cos((t % 3.4) * ((2 * Math.PI) / 3.4)), 0.03);
     if (active && t > this.hornAt) {
       this.horn();
       this.hornAt = t + 4 + Math.random() * 11;

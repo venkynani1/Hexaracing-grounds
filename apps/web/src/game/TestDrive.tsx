@@ -1,4 +1,5 @@
 import {DriveKit,assist} from './DriveKit';
+import { sirenLevel } from './render/traffic';
 import { gearboxSound, silentDrive } from './audio/DriveAudio';
 /**
  * OFFLINE TEST DRIVE — the visual-quality checkpoint. Runs entirely in the browser on the real Chennai road
@@ -164,19 +165,21 @@ export default function TestDrive({ map }: { map: WorldMap }) {
         if(aid.current&&!auto&&predictor.state)inp=assist(inp,predictor.state,net,simMs,'test-drive',rainRef.current);
         predictor.step(inp);
         const s = predictor.state!;
-        traffic.step(STEP, simMs, [{ x: s.x, z: s.z }]);
+        traffic.step(STEP, simMs, [s]);
         predictor.hitTraffic(traffic.poses());
       }
       const pose = predictor.renderPose(acc / STEP, frameDt)!;
       const s = predictor.state!;
       const fwd = forwardSpeed(s);
       const lat = s.vx * Math.cos(s.heading) - s.vz * Math.sin(s.heading);
-      sound.current = { speed: Math.abs(fwd), throttle: inp.throttle, slip: Math.abs(lat) + (inp.handbrake && fwd > 5 ? 3 : 0), nitro: inp.nitro && s.nitro > 0, rain: rainRef.current, ...gearboxSound(s, fwd, inp.throttle) };
+      sound.current = { speed: Math.abs(fwd), throttle: inp.throttle, slip: Math.abs(lat) + (inp.handbrake && fwd > 5 ? 3 : 0), nitro: inp.nitro && s.nitro > 0, rain: rainRef.current, ...gearboxSound(s, fwd, inp.throttle), siren: sound.current.siren };
       game.setRain(rainRef.current);game.setDusk(dark.current?1:0);
       game.updateMe({ x: pose.x, z: pose.z, heading: pose.heading, braking: inp.brake > 0.1, steer: inp.steer, speed: fwd, nitro: inp.nitro && s.nitro > 0, slip: Math.abs(lat) + (inp.handbrake && fwd > 5 ? 3 : 0) });
       if (Math.abs(fwd) > 0.3) previewYaw = 0;
       game.updateCamera({ ...pose, nitro: inp.nitro && s.nitro > 0 }, Math.abs(fwd), frameDt, previewYaw);
-      game.updateTraffic(traffic.poses().map((t) => ({ id: t.id, type: TRAFFIC_TYPES[t.type].code, x: t.x, z: t.z, heading: t.heading, turn: t.turn })));
+      const around = traffic.poses().map((t) => ({ id: t.id, type: TRAFFIC_TYPES[t.type].code, x: t.x, z: t.z, heading: t.heading, turn: t.turn }));
+      game.updateTraffic(around);
+      sound.current.siren = sirenLevel(around, s.x, s.z);
       game.updateSignals(simMs);
       game.scene.render();
       if (now - mapAt > 300 && mapRef.current) {

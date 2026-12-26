@@ -4,8 +4,8 @@ import { modelIndex, modelOf, TRAFFIC_MODELS, TRAFFIC_TYPES, TrafficSystem, crea
 const types = Object.keys(TRAFFIC_MODELS) as TrafficType[];
 
 describe('traffic models', () => {
-  it('there are 50, each with its own name and a believable size', () => {
-    const all = types.flatMap((t) => TRAFFIC_MODELS[t].map((m) => ({ t, ...m })));
+  it('there are 50 and an ambulance, each with its own name and a believable size', () => {
+    const all = types.filter((t) => t !== 'ambulance').flatMap((t) => TRAFFIC_MODELS[t].map((m) => ({ t, ...m })));
     expect(all).toHaveLength(50);
     expect(new Set(all.map((m) => m.key)).size).toBe(50);
     for (const m of all) {

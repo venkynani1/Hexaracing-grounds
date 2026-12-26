@@ -26,6 +26,7 @@ import {
   type WorldStatus,
   type WorldState,
   TRAFFIC_TYPES,
+  trafficDemand,
   SQUAD_RUBRIC,
   CAR_FLAG_BRAKING,
   CAR_FLAG_GHOST,
@@ -367,7 +368,11 @@ export class WorldRoom {
     for (let i = 0; i < steps; i++) {
       const t0 = performance.now();
       this.sim.step();
-      if(this.sim.tick%20===0)this.crew?.step(this.clock.elapsedMs(t));
+      if (this.sim.tick % 20 === 0) {
+        const elapsed = this.clock.elapsedMs(t);
+        this.sim.traffic.demand = trafficDemand(elapsed);
+        this.crew?.step(elapsed);
+      }
       this.recordStep(performance.now() - t0, t);
     }
     if (steps > 0 && this.pit) void this.pit.tick().catch((e) => console.error('[pit]', e));

@@ -1,5 +1,5 @@
 /**
- * The 50 traffic models: what each one is and its real size in metres. Shared, so the model a phone draws is exactly
+ * The traffic models (50 everyday ones and an ambulance): what each one is and its real size in metres. Shared, so the model a phone draws is exactly
  * the outline the server collides with. A vehicle's model follows from its id: nothing extra is sent or stored.
  */
 import type { TrafficType } from './traffic';
@@ -71,6 +71,7 @@ export const TRAFFIC_MODELS: Record<TrafficType, readonly TrafficModel[]> = {
     m('truck-mini', 3.8, 1.5),
   ],
   auto: [m('auto-petrol', 2.64, 1.3), m('auto-cng', 2.64, 1.3), m('auto-share', 2.88, 1.35), m('auto-goods', 2.86, 1.35)],
+  ambulance: [m('ambulance', 5.4, 1.9)],
 };
 
 /** Which model of its type vehicle `id` is. Consecutive ids are spread so neighbours differ. */

@@ -1,5 +1,5 @@
 /**
- * Original vehicle bodies for ambient traffic: the 50 models of `TRAFFIC_MODELS`, from the proportions of what is on
+ * Original vehicle bodies for ambient traffic: the models of `TRAFFIC_MODELS`, from the proportions of what is on
  * OMR in the reference photos. Everything is lofted or extruded in metres to the model's real size, front towards +Z,
  * wheels on y = 0, driver on the right. No badges, no manufacturer-specific styling, no real operator's livery.
  */
@@ -8,7 +8,7 @@ import type { TrafficModel } from '@redline/shared';
 
 export type Rgb = [number, number, number];
 /** What a part is made of (see `TrafficLook`). `own` and `cloth` take the colour of the individual vehicle or rider. */
-export const Surface = { paint: 0, glass: 1, matte: 2, headlamp: 3, tail: 4, metal: 5, indicator: 6, own: 7, cloth: 8 } as const;
+export const Surface = { paint: 0, glass: 1, matte: 2, headlamp: 3, tail: 4, metal: 5, indicator: 6, own: 7, cloth: 8, beacon: 9 } as const;
 export type SurfaceKind = (typeof Surface)[keyof typeof Surface];
 export interface Part {
   mesh: Mesh;
@@ -348,6 +348,23 @@ function car(b: Builder, m: TrafficModel, look: CarLook) {
     b.box(0.62, 0.22, 0.42, 0.18, top + 0.18, z + 0.2, [0.16, 0.03, 0.03], Surface.matte);
     b.box(0.5, 0.18, 0.6, -0.25, top + 0.16, z - 0.35, [0.05, 0.08, 0.14], Surface.matte);
   }
+}
+
+/** Emergency van: white, with a red band and a cross on the sides, and a red and blue light bar. */
+function ambulance(b: Builder, m: TrafficModel) {
+  const H = 2.35;
+  car(b, m, { shape: 'micro', height: H, wheel: 0.35, panel: true, lamps: 'wrap' });
+  const W = m.width / 2;
+  const RED: Rgb = [0.62, 0.02, 0.02];
+  for (const s of [1, -1]) {
+    b.box(0.02, 0.2, m.length * 0.8, s * (W + 0.004), 0.82, -0.1, RED, Surface.paint);
+    b.box(0.03, 0.42, 0.13, s * (W * 0.93), 1.62, -0.7, RED, Surface.paint).rotation.z = s * 0.11;
+    b.box(0.03, 0.13, 0.42, s * (W * 0.93), 1.62, -0.7, RED, Surface.paint).rotation.z = s * 0.11;
+    b.box(0.16, 0.1, 0.1, s * (W * 0.62), H + 0.03, -m.length * 0.4, s > 0 ? [0.5, 0.01, 0.01] : [0.01, 0.03, 0.5], Surface.beacon);
+    b.box(0.52, 0.15, 0.2, s * 0.3, H + 0.12, m.length * 0.2, s > 0 ? [0.5, 0.01, 0.01] : [0.01, 0.03, 0.5], Surface.beacon);
+  }
+  b.box(W * 1.7, 0.2, 0.04, 0, 0.82, -m.length / 2 + 0.015, RED, Surface.paint);
+  b.box(1.2, 0.07, 0.26, 0, H + 0.02, m.length * 0.2, TRIM, Surface.matte);
 }
 
 /* ---------------- trucks ---------------- */
@@ -778,6 +795,7 @@ export function modelParts(scene: Scene, m: TrafficModel): Part[] {
   else if (BUSES[m.key]) bus(b, m, BUSES[m.key]!);
   else if (BIKES[m.key]) twoWheeler(b, m, BIKES[m.key]!);
   else if (m.key.startsWith('auto-')) auto(b, m);
+  else if (m.key === 'ambulance') ambulance(b, m);
   else if (TRUCKS[m.key]) TRUCKS[m.key]!(b, m);
   else throw new Error(`no body for traffic model ${m.key}`);
   return b.parts;

@@ -170,5 +170,6 @@ M1–M8 automated acceptance tests pass locally. Visual rebuild done (docs/VISUA
 - `packages/shared/src/sim/vehicle.ts` — two-axle car, gearbox, ABS/TC/ESC (figures and sources: `docs/PHYSICS.md`). State the next step needs (`yaw`, `gear`, `shift`) must travel in `NetCar.dy`, or prediction drifts.
 - `packages/shared/src/sim/collide.ts` — `resolveTraffic`: squad car vs traffic as real-size oriented rectangles; the ONLY traffic collision rule (server, `/test-drive`, `/slice` via `Predictor.hitTraffic`).
 - `apps/web/src/game/render/`: `weathering.ts` (wear, dirt, puddles; `setPlainSurfaces` drops the noise reads on low), `bodies.ts` (the 50 original traffic bodies, one per key in `packages/shared/src/sim/trafficModels.ts`: change size there, looks here), `traffic.ts` (wheels, lights and occupants, from `VehicleMotion`), `suspension.ts`, `finish.ts`, `chase.ts` (`ChaseRig`, camera placed relative to the car), `crossings.ts` (junction paint and signal poles, worked out once per map).
+- `packages/shared/src/sim/traffic.ts` — traffic behaviour: `driverOf`, `busStopAt` (draw shelters from this, never a second list), `trafficDemand` (rush hour), `filter`, `kerbStop`, `makeWay`. Lane 0 is next to the centre line; the highest lane is the kerb.
 - `apps/web/src/game/audio/DriveAudio.ts` — synthesised sound, no audio files.
-- Tests: `apps/web/test/{realism,crossings,chase}.test.ts`, `packages/shared/test/{collide,physics}.test.ts`.
+- Tests: `apps/web/test/{realism,crossings,chase}.test.ts`, `packages/shared/test/{collide,physics,trafficBehaviour}.test.ts`.

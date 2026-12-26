@@ -6,7 +6,7 @@
  * first time one comes near. Wheels, steering, brake lights and indicators are worked out from how each vehicle moves.
  */
 import { Color3, Material, MaterialPluginBase, Matrix, Mesh, PBRMaterial, RawTexture, StandardMaterial, Texture, Vector4, VertexBuffer, VertexData, type InstancedMesh, type MaterialDefines, type Scene, type UniformBuffer } from '@babylonjs/core';
-import { TRAFFIC_MODELS, TRAFFIC_TYPE_BY_CODE, modelIndex } from '@redline/shared';
+import { TRAFFIC_MODELS, TRAFFIC_TYPES, TRAFFIC_TYPE_BY_CODE, modelIndex } from '@redline/shared';
 import { modelParts, type Part, type Rgb } from './bodies';
 import { isPlain, noiseTexture, trackLook } from './weathering';
 
@@ -134,6 +134,7 @@ class TrafficLook extends MaterialPluginBase {
           int kind = int(vKind + 0.5);
           if (kind == 3) finalEmissive += vec3(1.0, 0.9, 0.7) * (0.04 + 5.0 * lookEye.w);
           if (kind == 4) finalEmissive += vec3(1.0, 0.008, 0.004) * (0.04 + 0.45 * lookEye.w + 1.1 * vLit.x);
+          if (kind == 9 && vLit.y * vBody.x > 0.0) finalEmissive += (vBody.x > 0.0 ? vec3(3.2, 0.03, 0.02) : vec3(0.05, 0.25, 3.4));
           if (kind == 6 && vLit.y * vBody.x > 0.0) finalEmissive += vec3(1.0, 0.34, 0.01) * 2.6;
         }`,
     };
@@ -178,7 +179,15 @@ const BIKE_COLOURS: Rgb[] = [[0.08, 0.08, 0.08], [0.08, 0.08, 0.08], [0.6, 0.05,
 const TRUCK_COLOURS: Rgb[] = [[0.12, 0.25, 0.45], [0.5, 0.12, 0.08], [0.8, 0.8, 0.78], [0.1, 0.32, 0.24], [0.72, 0.45, 0.08]];
 const COACH_COLOURS: Rgb[] = [[0.86, 0.86, 0.85], [0.86, 0.86, 0.85], [0.5, 0.52, 0.56], [0.16, 0.2, 0.36]];
 /** Hire cars and delivery vans are white. */
-const FLEET = new Set(['sedan-taxi', 'van-taxi', 'van-delivery']);
+const FLEET = new Set(['sedan-taxi', 'van-taxi', 'van-delivery', 'ambulance']);
+const AMBULANCE = TRAFFIC_TYPES.ambulance.code;
+
+/** How loud an ambulance's siren is from here, 0–1: the nearest one within 160 m. */
+export function sirenLevel(items: readonly TrafficItem[], x: number, z: number): number {
+  let near = 160;
+  for (const t of items) if (t.type === AMBULANCE) near = Math.min(near, Math.hypot(t.x - x, t.z - z));
+  return (1 - near / 160) ** 2;
+}
 
 const linear = (v: number) => v ** 2.2;
 const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
@@ -306,7 +315,7 @@ export class TrafficRenderer {
       m.step(t, dt);
       e.mesh.position.set(t.x, 0, t.z);
       e.mesh.rotation.set(m.pitch, t.heading, m.roll);
-      (e.mesh.instancedBuffers['motion'] as Vector4).set(m.rolled, m.steer, m.braking ? 1 : 0, blink ? (t.turn ?? 0) : 0);
+      (e.mesh.instancedBuffers['motion'] as Vector4).set(m.rolled, m.steer, m.braking ? 1 : 0, t.type === AMBULANCE ? (now % 360 < 180 ? 1 : -1) : blink ? (t.turn ?? 0) : 0);
       e.mesh.setEnabled(true);
       if (this.night > 0.3) {
         const reach = e.length / 2;

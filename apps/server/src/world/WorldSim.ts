@@ -3,6 +3,7 @@ import {
   CAR_RADIUS,
   NEUTRAL_INPUT,
   TrafficSystem,
+  type Obstacle,
   VEHICLES,
   applyImpact,
   surface,
@@ -562,7 +563,7 @@ export class WorldSim {
     this.resolveCarCollisions();
     const poses = this.traffic.poses();
     this.resolveTrafficCollisions(poses, dt);
-    const obstacles: { x: number; z: number }[] = [...this.cars.values()].map((c) => c.state);
+    const obstacles: Obstacle[] = [...this.cars.values()].map((c) => c.state);
     for (const b of this.barriers) obstacles.push(b);
     this.traffic.step(dt, this.simMs, obstacles);
     this.tick++;
