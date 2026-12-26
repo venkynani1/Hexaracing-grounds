@@ -65,15 +65,16 @@ describe('vehicle model', () => {
 
   it('rain reduces grip: wider turn and longer braking', () => {
     const rain = driveEnv(true, true);
-    expect(rain.gripMul).toBeCloseTo(0.8);
+    expect(rain.gripMul).toBeCloseTo(0.75);
     const turn = (env: typeof dry) => {
-      let s = run(initialVehicleState(0, 0, 0), { throttle: 1 }, 5, env);
+      // Same entry speed in both: a wet launch is slower, and a slower car turns tighter.
+      let s = run(initialVehicleState(0, 0, 0), { throttle: 1 }, 5);
       s = run(s, { throttle: 1, steer: 1 }, 1.5, env);
       return s.heading;
     };
     expect(turn(rain)).toBeLessThan(turn(dry));
     const stopDist = (env: typeof dry) => {
-      let s = run(initialVehicleState(0, 0, 0), { throttle: 1 }, 5, env);
+      let s = run(initialVehicleState(0, 0, 0), { throttle: 1 }, 5);
       const z0 = s.z;
       for (let i = 0; i < 400 && forwardSpeed(s) > 0.3; i++) s = stepVehicle(s, { ...NEUTRAL_INPUT, brake: 1 }, p, env, DT);
       return s.z - z0;
@@ -186,7 +187,7 @@ describe('traffic', () => {
     // Find a directed edge that ends at a signalised node.
     const de = [...Array(net.edges.length * 2).keys()].find((d) => deEnds(net, d).to.signal)!;
     const len = net.edges[de >> 1]!.length;
-    ts.agents.push({ id: 1, type: 'car', de, lane: 0, laneF: 0, s: 40, speed: 14, cruise: 1, conn: null, blocked: false });
+    ts.agents.push({ id: 1, type: 'car', de, lane: 0, laneF: 0, s: 40, speed: 14, cruise: 1, conn: null, blocked: false, turn: 0 });
     const a = ts.agents[0]!;
     const stopS = len - net.junctionRadius;
     for (let i = 0; i < 20 * 40; i++) ts.step(DT, i * 50);
@@ -203,7 +204,7 @@ describe('traffic', () => {
   it('stops for squad cars blocking both lanes', () => {
     const ts = new TrafficSystem(net, { seed: 1, count: 0, signal: () => 'G' });
     const de = 2;
-    ts.agents.push({ id: 1, type: 'car', de, lane: 0, laneF: 0, s: 60, speed: 12, cruise: 1, conn: null, blocked: false });
+    ts.agents.push({ id: 1, type: 'car', de, lane: 0, laneF: 0, s: 60, speed: 12, cruise: 1, conn: null, blocked: false, turn: 0 });
     const a = ts.agents[0]!;
     const blocks = [lanePoint(net, de, 0, 160), lanePoint(net, de, 1, 160)];
     for (let i = 0; i < 20 * 20; i++) ts.step(DT, i * 50, blocks);
@@ -215,7 +216,7 @@ describe('traffic', () => {
   it('changes lane to pass a car blocking one lane, without touching it', () => {
     const ts = new TrafficSystem(net, { seed: 1, count: 0, signal: () => 'G' });
     const de = 2;
-    ts.agents.push({ id: 1, type: 'car', de, lane: 0, laneF: 0, s: 60, speed: 12, cruise: 1, conn: null, blocked: false });
+    ts.agents.push({ id: 1, type: 'car', de, lane: 0, laneF: 0, s: 60, speed: 12, cruise: 1, conn: null, blocked: false, turn: 0 });
     const a = ts.agents[0]!;
     const block = lanePoint(net, de, 0, 160);
     let minDist = Infinity;

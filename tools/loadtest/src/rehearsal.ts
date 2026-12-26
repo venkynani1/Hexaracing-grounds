@@ -17,7 +17,6 @@
  * SAFETY: refuses to run unless the server's event name contains "TEST" (or --allow-event "<exact name>").
  */
 import { chennaiMap } from '@redline/shared/map/chennai';
-import { coimbatoreMap } from '@redline/shared/map/coimbatore';
 import { coursePolyline, forwardSpeed, wrapAngle, type SessionResponse } from '@redline/shared';
 import { Bot, postJson, registerFullSquad, rejoin, percentile, type FullSquad } from './bot';
 
@@ -35,7 +34,7 @@ const host = async (path: string, method = 'GET', body?: unknown) => {
   const r = await fetch(`${url}${path}`, { method, headers: { 'x-host-key': hostKey, ...(body ? { 'content-type': 'application/json' } : {}) }, body: body ? JSON.stringify(body) : undefined });
   return r.json() as Promise<Record<string, any>>;
 };
-const map = ((await fetch(`${url}/api/event`).then((r) => r.json())) as { map?: string }).map === 'coimbatore' ? coimbatoreMap() : chennaiMap();
+const map = chennaiMap();
 
 // SAFETY: never run against the real event
 const ev = (await fetch(`${url}/api/event`).then((r) => r.json())) as { eventName: string; clock: { status: string } };

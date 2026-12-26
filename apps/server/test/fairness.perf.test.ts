@@ -14,6 +14,7 @@ import {
   SCORING_CAPS,
   TRAFFIC_SHOCK_SPEED_MUL,
   VEHICLES,
+  VEHICLE_TUNING,
   coursePolyline,
   createRng,
   driveEnv,
@@ -68,7 +69,7 @@ describe('M8: fairness simulation', () => {
         // Wet: same driver with rain grip on the whole course (scaled to the rain window below).
         const wetEnv = driveEnv(true, true);
         void wetEnv;
-        const wet = driveReference(net, des, { params: { ...VEHICLES[c], latLimit: VEHICLES[c].latLimit * 0.8, grip: VEHICLES[c].grip * 0.8 } }).timeS;
+        const wet = driveReference(net, des, { params: { ...VEHICLES[c], latLimit: VEHICLES[c].latLimit * VEHICLE_TUNING.rainGrip, grip: VEHICLES[c].grip * VEHICLE_TUNING.rainGrip } }).timeS;
         ref[r]![c] = { dry, wet };
       }
     }

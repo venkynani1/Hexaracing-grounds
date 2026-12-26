@@ -8,13 +8,13 @@ import {
   createRng,
   type BeatId,
   type WorldState,
+  MONSOON_END_MS,
 } from '@redline/shared';
 import type { WorldSim } from '../world/WorldSim';
 import type { SquadService } from '../squad/SquadService';
 import { chooseClosure } from './closures';
 
 const MIN = 60_000;
-export const MONSOON_END_MS = 45 * MIN;
 
 /**
  * The Redline Director's world effects. Every decision is a pure function of (EVENT_SEED, beat id) over a bounded,

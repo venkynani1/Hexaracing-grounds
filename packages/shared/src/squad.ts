@@ -96,7 +96,7 @@ export function applyBuffs(p: VehicleParams, active: readonly BuffKind[]): Vehic
     accel *= BUFFS[b].accelMul;
     grip *= BUFFS[b].gripMul;
   }
-  return { ...p, engineAccel: p.engineAccel * accel, grip: p.grip * grip, latLimit: p.latLimit * grip };
+  return { ...p, engineAccel: p.engineAccel * accel, traction: (p.traction ?? 1) * accel, grip: p.grip * grip, latLimit: p.latLimit * grip };
 }
 
 /* ---------------- Captain navigation ---------------- */

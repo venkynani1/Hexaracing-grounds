@@ -18,7 +18,7 @@ Server secrets (platform secret store — never commit, never in the image):
 `DATABASE_URL` (Neon **pooler** URL, `sslmode=require`), `SESSION_SECRET` (≥ 32 random chars), `HOST_ADMIN_KEY` (≥ 12 chars),
 `EVENT_SEED` (keep private: it seeds answers and Director decisions).
 Server settings: `PORT`, `PUBLIC_WEB_ORIGIN` (the Vercel URL; comma-separate if several), `TRUST_PROXY=true` behind a proxy,
-`EVENT_NAME`, `MAP=chennai` (or `MAP=coimbatore` — see `docs/COIMBATORE.md`), `JOIN_RATE_LIMIT` (venue NAT puts many phones behind one IP — raise to ~300).
+`EVENT_NAME`, `MAP=chennai`, `JOIN_RATE_LIMIT` (venue NAT puts many phones behind one IP — raise to ~300).
 **Never set on event day:** `ALLOW_TIME_WARP`, `COUNTDOWN_MS`, `RELEASE_AT_MS`, `TRAFFIC_AGENTS` (test knobs).
 
 ## 3. Deploy

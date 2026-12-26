@@ -175,7 +175,7 @@ Indexes: `teams(event_id, join_code)`, `players(team_id)`, `scoring_events(team_
 | 58:00 | CHAMPIONSHIP_REVEAL | verify totals, tie-breaks, reveal, offer letters |
 | 60:00 | FINISHED | |
 
-**Director beats:** 08:00 FIRST_CONTACT, 14:00 TRAFFIC_SHOCK, 20:00 FUEL_CRISIS, 27:00 CLASSIFIED_ENVELOPE, 31:00 ROUTE_LOCKDOWN, 37:00 MONSOON_PROTOCOL (shared rain, grip ×0.8), 43:00 FINAL_RECRUITMENT_ALERT, 47:00 TOTAL_REDLINE. Each beat's parameters (which road closes, which envelope) come from a seeded RNG over a *bounded, pre-validated* option list, chosen so every route has an open alternative.
+**Director beats:** 08:00 FIRST_CONTACT, 14:00 TRAFFIC_SHOCK, 20:00 FUEL_CRISIS, 27:00 CLASSIFIED_ENVELOPE, 31:00 ROUTE_LOCKDOWN, 37:00 MONSOON_PROTOCOL (shared rain, grip ×0.75), 43:00 FINAL_RECRUITMENT_ALERT, 47:00 TOTAL_REDLINE. Each beat's parameters (which road closes, which envelope) come from a seeded RNG over a *bounded, pre-validated* option list, chosen so every route has an open alternative.
 
 ---
 

@@ -24,3 +24,9 @@ describe('production config guards', () => {
     expect(() => loadConfig({ ...prod, SESSION_SECRET: 'short', ALLOW_EMBEDDED_DB: 'true' })).toThrow(/SESSION_SECRET/);
   });
 });
+
+it('defaults to Chennai and rejects alternate event cities', () => {
+  expect(loadConfig({}).map).toBe('chennai');
+  expect(loadConfig({ MAP: 'chennai' }).map).toBe('chennai');
+  expect(() => loadConfig({ MAP: 'another-city' })).toThrow(/MAP must be chennai/);
+});

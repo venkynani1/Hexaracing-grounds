@@ -37,8 +37,8 @@ describe('M2: world sim benchmark', () => {
 });
 
 describe('M5: performance on the real map', () => {
-  it('30 squad cars + 400 traffic agents on Chennai: tick p99 within the 10 ms server budget', () => {
-    const sim = new WorldSim({ seed: 'perf', trafficCount: 400, map });
+  it('30 squad cars + 500 traffic agents on Chennai: tick p99 within the 10 ms server budget', () => {
+    const sim = new WorldSim({ seed: 'perf', trafficCount: 500, map });
     const teams = map.starts.flatMap((st) => Array.from({ length: 5 }, (_, i) => ({ teamId: `${st.code}-${i}`, name: `${st.code}-${i}`, start: st.code }))).slice(0, 30);
     sim.spawn(teams);
     sim.released = true;
@@ -54,7 +54,7 @@ describe('M5: performance on the real map', () => {
     }
     d.sort((a, b) => a - b);
     const p99 = d[Math.floor(d.length * 0.99)]!;
-    console.log(`[M5] Chennai tick: p50 ${d[Math.floor(d.length / 2)]!.toFixed(2)} ms, p99 ${p99.toFixed(2)} ms (30 cars, 400 traffic)`);
+    console.log(`[M5] Chennai tick: p50 ${d[Math.floor(d.length / 2)]!.toFixed(2)} ms, p99 ${p99.toFixed(2)} ms (30 cars, 500 traffic)`);
     expect(p99).toBeLessThan(10);
   }, 60_000);
 });

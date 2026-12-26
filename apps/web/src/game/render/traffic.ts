@@ -1,212 +1,394 @@
 /**
- * Ambient traffic visuals. Footprints match the shared traffic sim exactly (TRAFFIC_TYPES length/width) so
- * what you see is what you can hit.
- *  - car:        the licensed car (far LOD), merged into ONE mesh, colour per vehicle (instance colour)
- *  - motorcycle: original procedural bike + rider
- *  - bus:        original procedural city bus (generic livery, no operator branding)
- *  - truck:      original procedural goods truck (painted cab, tarp load)
- * One draw call per type for all vehicles (instances).
+ * Ambient traffic visuals. Every vehicle is drawn as the model `modelOf(type, id)` names, at the exact size the server
+ * collides with, so what you see is what you can hit.
+ * Bodies: `bodies.ts` (original, everyday Chennai traffic). The squads' licensed sports car is only used for squads, so
+ * a real opponent is never mistaken for traffic. One draw call per model in view (instances); a model is built the
+ * first time one comes near. Wheels, steering, brake lights and indicators are worked out from how each vehicle moves.
  */
-import {
-  Color3,
-  DynamicTexture,
-  Matrix,
-  Mesh,
-  MeshBuilder,
-  PBRMaterial,
-  Quaternion,
-  Vector3,
-  VertexBuffer,
-  type InstancedMesh,
-  type Scene,
-} from '@babylonjs/core';
-import { TRAFFIC_TYPES } from '@redline/shared';
-import type { CarTemplate } from './vehicles';
+import { Color3, Material, MaterialPluginBase, Matrix, Mesh, PBRMaterial, RawTexture, StandardMaterial, Texture, Vector4, VertexBuffer, VertexData, type InstancedMesh, type MaterialDefines, type Scene, type UniformBuffer } from '@babylonjs/core';
+import { TRAFFIC_MODELS, TRAFFIC_TYPES, TRAFFIC_TYPE_BY_CODE, modelIndex } from '@redline/shared';
+import { modelParts, type Part, type Rgb } from './bodies';
+import { isPlain, noiseTexture, trackLook } from './weathering';
 
-type Part = { mesh: Mesh; color: [number, number, number] };
-
-function paint(m: Mesh, c: [number, number, number]) {
-  const n = m.getTotalVertices();
-  const col = new Float32Array(n * 4);
-  for (let i = 0; i < n; i++) col.set([c[0], c[1], c[2], 1], i * 4);
-  m.setVerticesData(VertexBuffer.ColorKind, col);
+/**
+ * One material for all traffic: each part carries how it responds to light (paint, glass, rubber, lamp…), road dust
+ * gathers on the lower body, every vehicle is dirty in its own way, and lamps come on after dark.
+ */
+class TrafficLook extends MaterialPluginBase {
+  night = 0;
+  constructor(material: PBRMaterial, private readonly noise: Texture) {
+    super(material, 'TrafficLook', 215, { WEARPLAIN: false }, true, true, true);
+    trackLook(material.getScene(), this);
+  }
+  override getClassName() {
+    return 'TrafficLook';
+  }
+  override isReadyForSubMesh() {
+    return this.noise.isReady();
+  }
+  override prepareDefines(defines: MaterialDefines, scene: Scene) {
+    defines['WEARPLAIN'] = isPlain(scene);
+  }
+  override getAttributes(attributes: string[]) {
+    attributes.push('partInfo', 'motion', 'tint');
+  }
+  override getSamplers(samplers: string[]) {
+    samplers.push('lookSampler');
+  }
+  override getUniforms() {
+    return { ubo: [{ name: 'lookEye', size: 4, type: 'vec4' }] };
+  }
+  override bindForSubMesh(ubo: UniformBuffer) {
+    const eye = this._material.getScene().activeCamera?.globalPosition;
+    ubo.updateFloat4('lookEye', eye?.x ?? 0, eye?.y ?? 0, eye?.z ?? 0, this.night);
+    ubo.setTexture('lookSampler', this.noise);
+  }
+  override getCustomCode(shaderType: string): Record<string, string> | null {
+    if (shaderType === 'vertex')
+      return {
+        CUSTOM_VERTEX_DEFINITIONS: `
+          attribute vec4 partInfo; // surface kind, then axle or occupant position (see Part.info)
+          attribute vec4 motion;   // distance rolled, steering angle, brake lights, indicator (-1 left, 1 right)
+          attribute vec4 tint;     // colour of this vehicle, and a number of its own
+          varying float vKind; varying vec3 vBody; varying vec4 vOwn; varying vec2 vLit; varying vec3 vSight; varying vec3 vSeat;
+          vec3 partTurn(vec3 v, vec4 info, float rolled, float steer) {
+            float a = mod(rolled / info.y, 6.2831853);
+            float s = sin(a); float c = cos(a);
+            v = vec3(v.x, v.y * c - v.z * s, v.z * c + v.y * s);
+            if (info.w != 0.0) { s = sin(steer); c = cos(steer); v = vec3(v.x * c + v.z * s, v.y, v.z * c - v.x * s); }
+            return v;
+          }`,
+        CUSTOM_VERTEX_UPDATE_POSITION: `
+          bool partWheel = partInfo.y > 0.0 && partInfo.x > 1.5;
+          vec3 partAxle = vec3(partInfo.w, partInfo.y, partInfo.z);
+          if (partWheel) positionUpdated = partTurn(position - partAxle, partInfo, motion.x, motion.y) + partAxle;`,
+        CUSTOM_VERTEX_UPDATE_NORMAL: 'if (partWheel) normalUpdated = partTurn(normal, partInfo, motion.x, motion.y);',
+        // Local position + own number: a dirt pattern that travels with the vehicle.
+        CUSTOM_VERTEX_MAIN_END: `
+          vKind = partInfo.x; vBody = position; vOwn = tint; vLit = motion.zw; vSeat = partInfo.yzw;
+          vSight = (vPositionW - lookEye.xyz) * mat3(finalWorld);`,
+      };
+    return {
+      CUSTOM_FRAGMENT_DEFINITIONS: `
+        uniform sampler2D lookSampler;
+        varying float vKind; varying vec3 vBody; varying vec4 vOwn; varying vec2 vLit; varying vec3 vSight; varying vec3 vSeat;
+        float glassBlob(vec3 o, vec3 d, vec3 centre, vec3 size) {
+          vec3 p = (o - centre) / size; vec3 q = d / size;
+          float b = dot(p, q); float a = dot(q, q);
+          return b * b - a * (dot(p, p) - 1.0);
+        }
+        float seatHash(vec2 v) { return fract(sin(dot(v, vec2(12.9898, 78.233)) + vOwn.w * 41.0) * 43758.5453); }
+        // What is seen through a window: a ray into the cabin against simple shapes for people and seats.
+        vec3 cabin(vec3 o, vec3 d) {
+          vec3 inside = vec3(0.012, 0.015, 0.018);
+          if (vSeat.x <= 0.0) return inside;
+          vec3 skin = vec3(0.13, 0.065, 0.036); vec3 shirt = mix(vec3(0.3, 0.32, 0.36), vec3(0.26, 0.1, 0.07), vOwn.w);
+          if (vSeat.z == 0.0) {
+            // Rows of passengers beside the near and the far windows.
+            for (int i = 0; i < 2; i++) {
+              float side = (i == 0 ? 1.0 : -1.0) * sign(o.x);
+              float t = (side * (abs(o.x) - 0.32) - o.x) / (abs(d.x) < 0.001 ? 0.001 : d.x);
+              if (t < 0.0) continue;
+              vec3 q = o + d * t; float row = floor(q.z / vSeat.y);
+              vec2 at = vec2(q.z - (row + 0.5) * vSeat.y, q.y - vSeat.x);
+              if (seatHash(vec2(row, side)) < 0.3) continue;
+              if (dot(at / vec2(0.11, 0.13), at / vec2(0.11, 0.13)) < 1.0) return at.y > 0.03 ? vec3(0.01) : skin;
+              if (at.y < -0.12 && abs(at.x) < 0.2) return mix(shirt, vec3(0.34, 0.24, 0.05), seatHash(vec2(side, row)));
+            }
+            return inside;
+          }
+          vec3 head = vec3(vSeat.z, vSeat.x, vSeat.y);
+          for (int i = 0; i < 2; i++) {
+            if (i == 1) { if (fract(vOwn.w * 7.0) < 0.5) break; head.x = -head.x; }
+            if (glassBlob(o, d, head + vec3(0.0, 0.05, -0.02), vec3(0.1, 0.09, 0.11)) > 0.0) return vec3(0.008);
+            if (glassBlob(o, d, head, vec3(0.095, 0.13, 0.1)) > 0.0) return skin;
+            if (glassBlob(o, d, head - vec3(0.0, 0.42, 0.03), vec3(0.23, 0.28, 0.15)) > 0.0) return shirt;
+          }
+          for (int i = 0; i < 2; i++) {
+            if (glassBlob(o, d, vec3(head.x * (i == 0 ? 1.0 : -1.0), head.y - 0.06, head.z - 0.2), vec3(0.16, 0.12, 0.07)) > 0.0) return vec3(0.045);
+          }
+          return inside;
+        }`,
+      CUSTOM_FRAGMENT_UPDATE_ALBEDO: `
+        {
+          int kind = int(vKind + 0.5);
+          if (kind == 7) surfaceAlbedo *= vOwn.rgb;
+          if (kind == 8) surfaceAlbedo *= mix(vec3(0.4), 0.22 + 0.2 * cos(6.2831853 * (vOwn.w * 5.0 + vec3(0.0, 0.33, 0.67))), 0.75);
+          #ifdef WEARPLAIN
+          float dirt = 0.5;
+          #else
+          float dirt = texture2D(lookSampler, vec2(vBody.x + vBody.z, vBody.y * 1.4) * 0.23 + vOwn.w * 9.0).r;
+          if (kind == 1) surfaceAlbedo = 0.3 * cabin(vBody, normalize(vSight));
+          #endif
+          float low = 1.0 - smoothstep(0.25, 1.15, vBody.y);
+          surfaceAlbedo = mix(surfaceAlbedo, vec3(0.24, 0.19, 0.13), clamp(low * (0.2 + 0.55 * dirt) + 0.1 * dirt, 0.0, 0.7) * (kind == 1 || kind == 2 ? 0.35 : 1.0));
+        }`,
+      CUSTOM_FRAGMENT_UPDATE_METALLICROUGHNESS: `
+        {
+          int kind = int(vKind + 0.5);
+          metallicRoughness = kind == 0 || kind == 7 ? vec2(0.15, 0.3) : kind == 1 ? vec2(0.0, 0.06) : kind == 2 || kind == 8 ? vec2(0.0, 0.88) : kind == 5 ? vec2(0.85, 0.38) : vec2(0.0, 0.2);
+          metallicRoughness.g = mix(metallicRoughness.g, 0.8, (1.0 - smoothstep(0.2, 0.9, vBody.y)) * 0.5);
+        }`,
+      CUSTOM_FRAGMENT_BEFORE_FINALCOLORCOMPOSITION: `
+        {
+          int kind = int(vKind + 0.5);
+          if (kind == 3) finalEmissive += vec3(1.0, 0.9, 0.7) * (0.04 + 5.0 * lookEye.w);
+          if (kind == 4) finalEmissive += vec3(1.0, 0.008, 0.004) * (0.04 + 0.45 * lookEye.w + 1.1 * vLit.x);
+          if (kind == 9 && vLit.y * vBody.x > 0.0) finalEmissive += (vBody.x > 0.0 ? vec3(3.2, 0.03, 0.02) : vec3(0.05, 0.25, 3.4));
+          if (kind == 6 && vLit.y * vBody.x > 0.0) finalEmissive += vec3(1.0, 0.34, 0.01) * 2.6;
+        }`,
+    };
+  }
 }
 
-function mergeParts(name: string, parts: Part[], scene: Scene, mat: PBRMaterial): Mesh {
+function mergeParts(name: string, parts: Part[], mat: PBRMaterial): Mesh {
+  const info: number[] = [];
   for (const p of parts) {
-    if (!p.mesh.isVerticesDataPresent(VertexBuffer.UVKind)) p.mesh.setVerticesData(VertexBuffer.UVKind, new Float32Array(p.mesh.getTotalVertices() * 2));
-    paint(p.mesh, p.color);
+    const n = p.mesh.getTotalVertices();
+    const col = new Float32Array(n * 4);
+    for (let i = 0; i < n; i++) (col.set([p.color[0], p.color[1], p.color[2], 1], i * 4), info.push(p.kind, ...(p.info ?? [0, 0, 0])));
+    p.mesh.setVerticesData(VertexBuffer.ColorKind, col);
+    if (!p.mesh.isVerticesDataPresent(VertexBuffer.UVKind)) p.mesh.setVerticesData(VertexBuffer.UVKind, new Float32Array(n * 2));
     p.mesh.bakeCurrentTransformIntoVertices();
   }
+  // Merging keeps the vertex order of the list, so the per-part values line up.
   const m = Mesh.MergeMeshes(
     parts.map((p) => p.mesh),
     true,
     true,
   )!;
+  m.setVerticesData('partInfo', new Float32Array(info), false, 4);
+  m.registerInstancedBuffer('motion', 4);
+  m.registerInstancedBuffer('tint', 4);
+  m.instancedBuffers['motion'] = new Vector4();
+  m.instancedBuffers['tint'] = new Vector4(1, 1, 1, 0);
   m.name = name;
   m.material = mat;
   m.useVertexColors = true;
   m.isPickable = false;
   m.setEnabled(false);
-  void scene;
   return m;
 }
 
-const box = (scene: Scene, w: number, h: number, d: number, x: number, y: number, z: number) => {
-  const b = MeshBuilder.CreateBox('p', { width: w, height: h, depth: d }, scene);
-  b.position.set(x, y, z);
-  return b;
-};
-const wheel = (scene: Scene, r: number, w: number, x: number, z: number) => {
-  const c = MeshBuilder.CreateCylinder('w', { diameter: r * 2, height: w, tessellation: 14 }, scene);
-  c.rotation.z = Math.PI / 2;
-  c.position.set(x, r, z);
-  return c;
-};
-
-/** The far-LOD licensed car merged into one vertex-coloured mesh (paint white → instance colour). */
-function mergedCar(tpl: CarTemplate, scene: Scene, mat: PBRMaterial, paintCol: [number, number, number]): Mesh {
-  const parts: Part[] = [];
-  const add = (src: Mesh, offset?: Vector3) => {
-    const c = src.clone('c', null, true, false)!;
-    c.makeGeometryUnique();
-    c.setEnabled(true);
-    if (offset) c.position.copyFrom(offset);
-    const pm = src.material as PBRMaterial | null;
-    const a = pm?.albedoColor ?? new Color3(0.3, 0.3, 0.3);
-    const isPaint = !!pm && /^Paint/.test(pm.name);
-    const isGlass = !!pm && /Glass/.test(pm.name);
-    const isLight = !!pm && /light/i.test(pm.name);
-    const col: [number, number, number] = isPaint ? (/Paint 2/.test(pm!.name) ? [paintCol[0] * 0.25, paintCol[1] * 0.25, paintCol[2] * 0.25] : paintCol) : isGlass ? [0.03, 0.04, 0.05] : isLight ? [0.9, 0.85, 0.75] : [Math.min(1, a.r * 2), Math.min(1, a.g * 2), Math.min(1, a.b * 2)];
-    for (const k of [VertexBuffer.UV2Kind, VertexBuffer.TangentKind]) if (c.isVerticesDataPresent(k)) c.removeVerticesData(k);
-    parts.push({ mesh: c, color: col });
-  };
-  for (const m of tpl.body) add(m);
-  for (const k of ['FL', 'FR', 'RL', 'RR'] as const) for (const m of tpl.wheels[k].meshes) add(m, tpl.wheels[k].center);
-  const m = mergeParts('traffic-car', parts, scene, mat);
-  // Scale to the sim's car footprint (4.5 × 1.8) so visuals match collisions.
-  const s = TRAFFIC_TYPES.car.length / tpl.length;
-  m.scaling.set(TRAFFIC_TYPES.car.width / tpl.width, s, s);
-  m.bakeCurrentTransformIntoVertices();
-  return m;
-}
-
-function busLivery(scene: Scene): PBRMaterial {
-  const t = new DynamicTexture('bus-tex', { width: 4, height: 4 }, scene, false);
-  t.update();
-  const m = new PBRMaterial('bus-mat', scene);
-  m.albedoColor = new Color3(1, 1, 1);
-  m.roughness = 0.45;
-  m.metallic = 0.1;
-  void t;
-  return m;
-}
-
-function proceduralBus(scene: Scene, mat: PBRMaterial): Mesh {
-  const { length: L, width: W } = TRAFFIC_TYPES.bus;
-  const p: Part[] = [
-    { mesh: box(scene, W, 0.9, L, 0, 0.95, 0), color: [0.72, 0.12, 0.1] }, // lower body
-    { mesh: box(scene, W * 1.002, 1.05, L - 0.6, 0, 1.92, -0.2), color: [0.06, 0.08, 0.1] }, // window band
-    { mesh: box(scene, W, 0.45, L, 0, 2.66, 0), color: [0.92, 0.9, 0.84] }, // upper body
-    { mesh: box(scene, W - 0.2, 0.2, L - 1.5, 0, 2.98, -0.3), color: [0.75, 0.75, 0.72] }, // roof
-    { mesh: box(scene, W * 0.98, 1.3, 0.05, 0, 1.95, L / 2), color: [0.05, 0.07, 0.09] }, // windscreen
-    { mesh: box(scene, 0.5, 0.18, 0.06, -0.8, 0.8, L / 2 + 0.01), color: [1, 0.95, 0.8] },
-    { mesh: box(scene, 0.5, 0.18, 0.06, 0.8, 0.8, L / 2 + 0.01), color: [1, 0.95, 0.8] },
-    { mesh: box(scene, 0.4, 0.2, 0.06, -0.9, 0.8, -L / 2 - 0.01), color: [0.8, 0.05, 0.05] },
-    { mesh: box(scene, 0.4, 0.2, 0.06, 0.9, 0.8, -L / 2 - 0.01), color: [0.8, 0.05, 0.05] },
-  ];
-  for (const z of [L / 2 - 2.2, -L / 2 + 2.6]) for (const x of [-W / 2 + 0.15, W / 2 - 0.15]) p.push({ mesh: wheel(scene, 0.5, 0.3, x, z), color: [0.03, 0.03, 0.03] });
-  return mergeParts('traffic-bus', p, scene, mat);
-}
-
-function proceduralTruck(scene: Scene, mat: PBRMaterial): Mesh {
-  const { length: L, width: W } = TRAFFIC_TYPES.truck;
-  const p: Part[] = [
-    { mesh: box(scene, W, 1.7, 2.2, 0, 1.75, L / 2 - 1.1), color: [0.95, 0.55, 0.08] }, // cab (painted)
-    { mesh: box(scene, W * 1.003, 0.7, 0.05, 0, 2.1, L / 2 + 0.01), color: [0.05, 0.07, 0.09] }, // windscreen
-    { mesh: box(scene, W, 0.5, L - 2.4, 0, 1.15, -1.2), color: [0.25, 0.2, 0.15] }, // bed
-    { mesh: box(scene, W - 0.05, 1.9, L - 2.6, 0, 2.35, -1.25), color: [0.12, 0.32, 0.55] }, // tarp load
-    { mesh: box(scene, W, 0.25, 0.3, 0, 0.75, L / 2 + 0.05), color: [0.2, 0.2, 0.2] },
-  ];
-  for (const z of [L / 2 - 1.3, -L / 2 + 2.6, -L / 2 + 1.4]) for (const x of [-W / 2 + 0.15, W / 2 - 0.15]) p.push({ mesh: wheel(scene, 0.5, 0.3, x, z), color: [0.03, 0.03, 0.03] });
-  return mergeParts('traffic-truck', p, scene, mat);
-}
-
-function proceduralBike(scene: Scene, mat: PBRMaterial, bodyCol: [number, number, number]): Mesh {
-  const { length: L } = TRAFFIC_TYPES.motorcycle;
-  const p: Part[] = [
-    { mesh: wheel(scene, 0.32, 0.1, 0, L / 2 - 0.35), color: [0.03, 0.03, 0.03] },
-    { mesh: wheel(scene, 0.32, 0.12, 0, -L / 2 + 0.35), color: [0.03, 0.03, 0.03] },
-    { mesh: box(scene, 0.32, 0.35, 1.0, 0, 0.62, 0), color: bodyCol }, // tank/body
-    { mesh: box(scene, 0.3, 0.12, 0.7, 0, 0.86, -0.35), color: [0.05, 0.05, 0.05] }, // seat
-    { mesh: box(scene, 0.6, 0.05, 0.05, 0, 1.05, 0.55), color: [0.1, 0.1, 0.1] }, // handlebar
-    { mesh: box(scene, 0.4, 0.62, 0.3, 0, 1.25, -0.25), color: [0.2, 0.3, 0.55] }, // rider torso
-    { mesh: MeshBuilder.CreateSphere('h', { diameter: 0.3, segments: 6 }, scene), color: [0.85, 0.85, 0.85] }, // helmet
-  ];
-  p[p.length - 1]!.mesh.position.set(0, 1.7, -0.15);
-  return mergeParts('traffic-bike', p, scene, mat);
-}
-
-const CAR_COLOURS: [number, number, number][] = [
-  [0.92, 0.92, 0.9],
-  [0.92, 0.92, 0.9],
-  [0.7, 0.71, 0.73],
-  [0.7, 0.71, 0.73],
-  [0.1, 0.1, 0.11],
-  [0.55, 0.06, 0.06],
-  [0.12, 0.22, 0.45],
-  [0.45, 0.42, 0.38],
+/** What people buy: mostly white, silver and grey. */
+const CAR_COLOURS: Rgb[] = [
+  [0.92, 0.92, 0.9], [0.92, 0.92, 0.9], [0.92, 0.92, 0.9], [0.7, 0.71, 0.73], [0.7, 0.71, 0.73], [0.42, 0.43, 0.45], [0.1, 0.1, 0.11],
+  [0.55, 0.06, 0.06], [0.12, 0.22, 0.45], [0.45, 0.42, 0.38], [0.3, 0.16, 0.1], [0.62, 0.3, 0.08],
 ];
-const BIKE_COLOURS: [number, number, number][] = [
-  [0.75, 0.75, 0.78],
-  [0.08, 0.08, 0.08],
-  [0.6, 0.05, 0.05],
-  [0.1, 0.2, 0.5],
-];
+const BIKE_COLOURS: Rgb[] = [[0.08, 0.08, 0.08], [0.08, 0.08, 0.08], [0.6, 0.05, 0.05], [0.1, 0.2, 0.5], [0.75, 0.75, 0.78], [0.35, 0.36, 0.38], [0.12, 0.3, 0.3]];
+const TRUCK_COLOURS: Rgb[] = [[0.12, 0.25, 0.45], [0.5, 0.12, 0.08], [0.8, 0.8, 0.78], [0.1, 0.32, 0.24], [0.72, 0.45, 0.08]];
+const COACH_COLOURS: Rgb[] = [[0.86, 0.86, 0.85], [0.86, 0.86, 0.85], [0.5, 0.52, 0.56], [0.16, 0.2, 0.36]];
+/** Hire cars and delivery vans are white. */
+const FLEET = new Set(['sedan-taxi', 'van-taxi', 'van-delivery', 'ambulance']);
+const AMBULANCE = TRAFFIC_TYPES.ambulance.code;
 
-export class TrafficRenderer {
-  /** Per traffic type, a few colour variants (vertex colours baked — one draw call per variant). */
-  private readonly variants: Mesh[][];
-  private readonly pool = new Map<number, InstancedMesh>();
-  constructor(
-    private readonly scene: Scene,
-    carTpl: CarTemplate | null,
-  ) {
-    const mat = new PBRMaterial('traffic-mat', scene);
-    mat.albedoColor = new Color3(1, 1, 1);
-    mat.roughness = 0.42;
-    mat.metallic = 0.25;
-    const busMat = busLivery(scene);
-    const lin = (c: [number, number, number]): [number, number, number] => [c[0] ** 2.2, c[1] ** 2.2, c[2] ** 2.2];
-    const cars = CAR_COLOURS.map((c) =>
-      carTpl
-        ? mergedCar(carTpl, scene, mat, lin(c))
-        : mergeParts('traffic-car', [{ mesh: box(scene, TRAFFIC_TYPES.car.width, 1.4, TRAFFIC_TYPES.car.length, 0, 0.75, 0), color: lin(c) }], scene, mat),
-    );
-    this.variants = [cars, BIKE_COLOURS.map((c) => proceduralBike(scene, mat, lin(c))), [proceduralBus(scene, busMat)], [proceduralTruck(scene, mat)]];
+/** How loud an ambulance's siren is from here, 0–1: the nearest one within 160 m. */
+export function sirenLevel(items: readonly TrafficItem[], x: number, z: number): number {
+  let near = 160;
+  for (const t of items) if (t.type === AMBULANCE) near = Math.min(near, Math.hypot(t.x - x, t.z - z));
+  return (1 - near / 160) ** 2;
+}
+
+const linear = (v: number) => v ** 2.2;
+const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
+const clamp = (v: number, k: number) => Math.max(-k, Math.min(k, v));
+
+export interface TrafficItem {
+  id: number;
+  type: number;
+  x: number;
+  z: number;
+  heading: number;
+  /** −1 left, 1 right: indicating */
+  turn?: number;
+}
+
+/** How one vehicle has been moving: enough to work out its wheels, lights and body lean. */
+export class VehicleMotion {
+  speed = 0;
+  accel = 0;
+  rolled = 0;
+  steer = 0;
+  pitch = 0;
+  roll = 0;
+  braking = false;
+  private x: number;
+  private z: number;
+  private heading: number;
+
+  constructor(t: TrafficItem, private readonly wheelbase: number, private readonly bike: boolean) {
+    this.x = t.x;
+    this.z = t.z;
+    this.heading = t.heading;
   }
 
-  update(items: { id: number; type: number; x: number; z: number; heading: number }[]) {
-    const seen = new Set<number>();
+  step(t: TrafficItem, dt: number) {
+    if (dt <= 0) return;
+    const dist = Math.hypot(t.x - this.x, t.z - this.z);
+    const moved = dist < 5; // further: it was moved to another road, not driven
+    const v = moved ? dist / dt : this.speed;
+    const turn = moved ? wrap(t.heading - this.heading) / dt : 0;
+    const before = this.speed;
+    this.speed += (v - this.speed) * (1 - Math.exp(-dt * 6));
+    this.accel += ((this.speed - before) / dt - this.accel) * (1 - Math.exp(-dt * 5));
+    if (moved) this.rolled = (this.rolled + dist) % 1000;
+    // On when slowing or held at a stop, off once it pulls away: two thresholds, so the lamps don't flicker.
+    if (this.accel < -0.9 || this.speed < 0.25) this.braking = true;
+    else if (this.accel > -0.25) this.braking = false;
+    const k = 1 - Math.exp(-dt * 4);
+    const wheel = this.speed > 0.6 ? Math.atan((this.wheelbase * turn) / this.speed) : this.steer;
+    this.steer += (clamp(wheel, 0.6) - this.steer) * k;
+    this.pitch += (clamp(-this.accel * 0.006, 0.03) - this.pitch) * k;
+    // Motorcycles lean INTO the turn, everything else out of it.
+    this.roll += (clamp(turn * this.speed * (this.bike ? -0.09 : 0.006), this.bike ? 0.5 : 0.04) - this.roll) * k;
+    this.x = t.x;
+    this.z = t.z;
+    this.heading = t.heading;
+  }
+}
+
+interface Entry {
+  mesh: InstancedMesh;
+  motion: VehicleMotion;
+  length: number;
+  seen: number;
+}
+
+export class TrafficRenderer {
+  private readonly models = new Map<string, Mesh>();
+  private readonly look: TrafficLook;
+  private readonly mat: PBRMaterial;
+  private readonly beams: Mesh;
+  private readonly beamMat: StandardMaterial;
+  private readonly pool = new Map<number, Entry>();
+  private night = 0;
+  private lastAt = 0;
+  private frame = 0;
+
+  constructor(private readonly scene: Scene) {
+    this.mat = new PBRMaterial('traffic-mat', scene);
+    this.mat.albedoColor = new Color3(1, 1, 1);
+    // Placeholders: the look plugin sets both per part (they must exist for the metal/roughness workflow to be active).
+    this.mat.metallic = 0;
+    this.mat.roughness = 0.5;
+    this.look = new TrafficLook(this.mat, noiseTexture(scene));
+    [this.beams, this.beamMat] = headlightPools(scene);
+  }
+
+  private model(type: number, id: number): { mesh: Mesh; length: number } {
+    const kind = TRAFFIC_TYPE_BY_CODE[type] ?? 'car';
+    const m = TRAFFIC_MODELS[kind][modelIndex(kind, id)]!;
+    let mesh = this.models.get(m.key);
+    if (!mesh) this.models.set(m.key, (mesh = mergeParts(`traffic-${m.key}`, modelParts(this.scene, m), this.mat)));
+    return { mesh, length: m.length };
+  }
+
+  /** 0 day … 1 night: head and tail lamps, and their light on the road. */
+  lighting(night: number) {
+    this.look.night = night;
+    this.night = night;
+    this.beamMat.alpha = Math.min(1, night) * 0.55;
+  }
+
+  update(items: readonly TrafficItem[]) {
+    const now = performance.now();
+    const dt = Math.min(0.1, (now - this.lastAt) / 1000);
+    this.lastAt = now;
+    this.frame++;
+    const blink = now % 740 < 400;
+    const beams: number[] = [];
     for (const t of items) {
-      seen.add(t.id);
-      let inst = this.pool.get(t.id);
-      if (!inst) {
-        const vs = this.variants[t.type] ?? this.variants[0]!;
-        inst = vs[t.id % vs.length]!.createInstance(`tr${t.id}`);
+      let e = this.pool.get(t.id);
+      if (!e) {
+        const { mesh, length } = this.model(t.type, t.id);
+        const inst = mesh.createInstance(`tr${t.id}`);
         inst.isPickable = false;
-        this.pool.set(t.id, inst);
+        inst.instancedBuffers['motion'] = new Vector4();
+        inst.instancedBuffers['tint'] = tintOf(mesh.name, t);
+        e = { mesh: inst, length, motion: new VehicleMotion(t, length * 0.58, t.type === 1), seen: 0 };
+        this.pool.set(t.id, e);
       }
-      inst.position.set(t.x, 0, t.z);
-      inst.rotation.y = t.heading;
-      inst.setEnabled(true);
+      // Out of view for a while: start again from here rather than from where it was last seen.
+      if (e.seen !== this.frame - 1) e.motion = new VehicleMotion(t, e.length * 0.58, t.type === 1);
+      e.seen = this.frame;
+      const m = e.motion;
+      m.step(t, dt);
+      e.mesh.position.set(t.x, 0, t.z);
+      e.mesh.rotation.set(m.pitch, t.heading, m.roll);
+      (e.mesh.instancedBuffers['motion'] as Vector4).set(m.rolled, m.steer, m.braking ? 1 : 0, t.type === AMBULANCE ? (now % 360 < 180 ? 1 : -1) : blink ? (t.turn ?? 0) : 0);
+      e.mesh.setEnabled(true);
+      if (this.night > 0.3) {
+        const reach = e.length / 2;
+        Matrix.RotationY(t.heading).setTranslationFromFloats(t.x + Math.sin(t.heading) * reach, 0.05, t.z + Math.cos(t.heading) * reach).asArray().forEach((v) => beams.push(v));
+      }
     }
-    for (const [id, inst] of this.pool) if (!seen.has(id)) inst.setEnabled(false);
+    for (const e of this.pool.values()) if (e.seen !== this.frame) e.mesh.setEnabled(false);
+    this.beams.setEnabled(beams.length > 0);
+    if (beams.length) this.beams.thinInstanceSetBuffer('matrix', new Float32Array(beams), 16, false);
+  }
+
+  dispose() {
+    for (const e of this.pool.values()) e.mesh.dispose();
+    this.pool.clear();
+    for (const mesh of this.templateMeshes) mesh.dispose();
+    this.beams.dispose(false, true);
+  }
+
+  /** Vehicles close enough to throw a shadow inside the shadow map around (x, z). */
+  shadowCasters(x: number, z: number, range: number): InstancedMesh[] {
+    const near: InstancedMesh[] = [];
+    for (const { mesh } of this.pool.values()) if (mesh.isEnabled() && Math.hypot(mesh.position.x - x, mesh.position.z - z) < range) near.push(mesh);
+    return near;
   }
 
   get templateMeshes() {
-    return this.variants.flat();
+    return [...this.models.values()];
   }
 }
 
-export { Matrix, Quaternion };
+function tintOf(name: string, t: TrafficItem) {
+  const own = ((Math.imul(t.id, 0x9e3779b1) >>> 0) % 997) / 997;
+  const list = t.type === 1 ? BIKE_COLOURS : t.type === 2 ? COACH_COLOURS : t.type === 3 || t.type === 4 ? TRUCK_COLOURS : CAR_COLOURS;
+  const c = FLEET.has(name.replace('traffic-', '')) ? CAR_COLOURS[0]! : list[Math.floor(own * list.length)]!;
+  return new Vector4(linear(c[0]), linear(c[1]), linear(c[2]), own);
+}
+
+/** The light a pair of headlamps throws on the road ahead: one soft additive quad per vehicle, one draw call in all. */
+function headlightPools(scene: Scene): [Mesh, StandardMaterial] {
+  const W = 32;
+  const H = 64;
+  const px = new Uint8Array(W * H * 4);
+  for (let y = 0, i = 0; y < H; y++)
+    for (let x = 0; x < W; x++) {
+      const along = (y + 0.5) / H;
+      const across = Math.abs((x + 0.5) / W - 0.5) * 2;
+      const spread = 0.3 + 0.7 * along;
+      const v = Math.exp(-((across / spread) ** 2) * 2.6) * Math.min(1, along * 7) * (1 - along) ** 1.6 * (1 - across ** 4);
+      px[i++] = 255 * v;
+      px[i++] = 232 * v;
+      px[i++] = 186 * v;
+      px[i++] = 255;
+    }
+  const tex = RawTexture.CreateRGBATexture(px, W, H, scene, true, false, Texture.TRILINEAR_SAMPLINGMODE);
+  tex.wrapU = tex.wrapV = Texture.CLAMP_ADDRESSMODE;
+  const mat = new StandardMaterial('traffic-beam', scene);
+  mat.disableLighting = true;
+  mat.emissiveTexture = tex;
+  mat.alphaMode = 1; // Constants.ALPHA_ADD
+  mat.transparencyMode = Material.MATERIAL_ALPHABLEND;
+  mat.alpha = 0;
+  mat.zOffset = -2;
+  mat.backFaceCulling = false;
+  const m = new Mesh('traffic-beams', scene);
+  const vd = new VertexData();
+  vd.positions = [-3, 0, 0, 3, 0, 0, 3, 0, 17, -3, 0, 17];
+  vd.uvs = [0, 0, 1, 0, 1, 1, 0, 1];
+  vd.normals = [0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0];
+  vd.indices = [0, 2, 1, 0, 3, 2];
+  vd.applyToMesh(m);
+  m.material = mat;
+  m.isPickable = false;
+  m.alwaysSelectAsActiveMesh = true;
+  m.setEnabled(false);
+  return [m, mat];
+}

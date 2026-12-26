@@ -1,3 +1,5 @@
+import { Crew } from './Crew';
+import type { ClientMessage } from '@redline/shared';
 import { randomUUID } from 'node:crypto';
 import { eq } from 'drizzle-orm';
 import type { WebSocket } from 'ws';
@@ -24,12 +26,14 @@ import {
   type WorldStatus,
   type WorldState,
   TRAFFIC_TYPES,
+  trafficDemand,
   SQUAD_RUBRIC,
   CAR_FLAG_BRAKING,
   CAR_FLAG_GHOST,
   stageAt,
   type TickerItem,
   cityLabels,
+  STANDARD_SETUP,
 } from '@redline/shared';
 import { performance } from 'node:perf_hooks';
 import { SIM_DT_MS, WorldSim, type SimCar } from './WorldSim';
@@ -184,7 +188,11 @@ export class WorldRoom {
     if (this.director) this.sendRaw(ws, JSON.stringify({ t: 'world', state: this.director.state } satisfies ServerMessage));
   }
 
-  attachSquad(sq: SquadService) {
+  crew?:Crew;
+  private readonly orderCooldown=new Map<string,number>();
+  attachSquad(sq: SquadService, seed=this.sim.opts.seed) {
+    this.crew=new Crew(this.sim,sq,seed,text=>this.ticker('info',text),
+      (team,action,payload)=>void audit(this.dbh.db,this.eventId,'system',team,action,payload).catch(console.error));
     this.squad = sq;
     sq.onTeamChanged = (teamId) => this.pushSquad(teamId);
   }
@@ -262,6 +270,7 @@ export class WorldRoom {
       status: this.clock.status(t),
       lastElapsed: this.lastElapsed,
       directorTick: this.directorTick,
+      crew:this.crew?.snapshot(),
       sim: this.sim.snapshot(),
       squad: this.squad?.snapshot() ?? null,
       pit: this.pit?.snapshot() ?? null,
@@ -296,6 +305,7 @@ export class WorldRoom {
     const t = this.now();
     this.clock.restorePausedAt(t, snap.elapsedMs);
     this.sim.restore(snap.sim);
+    if(snap.crew)this.crew?.restore(snap.crew);
     const teamIds = snap.sim.cars.map((c) => c.teamId);
     if (snap.squad && this.squad) await this.squad.restore(snap.squad, teamIds);
     if (snap.pit && this.pit) this.pit.restore(snap.pit);
@@ -359,6 +369,11 @@ export class WorldRoom {
     for (let i = 0; i < steps; i++) {
       const t0 = performance.now();
       this.sim.step();
+      if (this.sim.tick % 20 === 0) {
+        const elapsed = this.clock.elapsedMs(t);
+        this.sim.traffic.demand = trafficDemand(elapsed);
+        this.crew?.step(elapsed);
+      }
       this.recordStep(performance.now() - t0, t);
     }
     if (steps > 0 && this.pit) void this.pit.tick().catch((e) => console.error('[pit]', e));
@@ -366,6 +381,7 @@ export class WorldRoom {
     this.loopCount++;
     if (this.sim.checkpointPasses.length) void this.flushCheckpoints();
     this.broadcastWorld(steps > 0);
+    if(this.loopCount%20===0)this.pushCrew();
   }
 
   /** Every step duration since boot (bounded) — for whole-run p99 in load tests and the host metrics. */
@@ -391,6 +407,8 @@ export class WorldRoom {
       cid: c.cid,
       id: c.teamId,
       n: c.name,
+      tune:c.tune,
+      ...(c.setup&&c.setup!==STANDARD_SETUP?{su:c.setup}:{}),
       vc: c.params.code,
       x: r2(s.x),
       z: r2(s.z),
@@ -408,6 +426,7 @@ export class WorldRoom {
       cs: c.course,
       cp: c.nextCp,
       hd: !!c.held || !!c.auto,
+      dy: [r4(s.yaw ?? 0), s.gear ?? 1, r2(s.shift ?? 0)],
       au: c.auto?.kind ?? '',
     };
   }
@@ -458,7 +477,7 @@ export class WorldRoom {
     if (!racerFrame && !roleFrame && !hostMapFrame && !playerMapFrame) return;
     const serverTime = this.now();
     const cars = [...this.sim.cars.values()];
-    let traffic: { id: number; type: keyof typeof TRAFFIC_TYPES; x: number; z: number; heading: number }[] | null = null;
+    let traffic: { id: number; type: keyof typeof TRAFFIC_TYPES; x: number; z: number; heading: number; turn: number }[] | null = null;
     const nearR2 = BALANCE.nearRadius ** 2;
     let mapMsg: string | null = null;
     const map = () =>
@@ -478,7 +497,11 @@ export class WorldRoom {
         traffic ??= this.sim.traffic.poses();
         const { x, z } = mine.state;
         const near: NetTraffic[] = [];
-        for (const p of traffic) if ((p.x - x) ** 2 + (p.z - z) ** 2 <= nearR2) near.push([p.id, TRAFFIC_TYPES[p.type].code, r2(p.x), r2(p.z), r4(p.heading)]);
+        for (const p of traffic) if ((p.x - x) ** 2 + (p.z - z) ** 2 <= nearR2) {
+          const n: NetTraffic = [p.id, TRAFFIC_TYPES[p.type].code, r2(p.x), r2(p.z), r4(p.heading)];
+          if (p.turn) n.push(p.turn);
+          near.push(n);
+        }
         const others: NetCarLite[] = [];
         for (const c of cars) {
           if (c === mine) continue;
@@ -510,6 +533,40 @@ export class WorldRoom {
   }
 
   /** Route a racer's input (plus redundant copies) to its squad car. Only the current RACER may drive. */
+  pushCrew(team?:string) {
+    if(!this.crew||!this.clock.started)return;
+    const t=this.clock.elapsedMs(this.now());
+    for(const [ws,p] of this.clients){
+      if(p.kind!=='player'||(team&&team!==p.teamId)||ws.readyState!==ws.OPEN||ws.bufferedAmount>131072)continue;
+      const c=this.sim.cars.get(p.teamId);
+      if(c)this.sendRaw(ws,JSON.stringify({t:'crew',view:this.crew.view(c,p.role,t)} satisfies ServerMessage));
+    }
+  }
+  crewInput(ws:WebSocket,msg:ClientMessage){
+    const p=this.clients.get(ws),now=this.now(),t=this.clock.elapsedMs(now);
+    if(!p||!this.crew||this.clock.status(now)!=='LIVE')return this.send(ws,{t:'notice',text:'Wait for live play'});
+    if(msg.t==='announce'&&p.kind==='host'&&typeof msg.text==='string'){
+      this.crew.broadcast=msg.text.trim().slice(0,110);this.crew.broadcastUntil=t+15000;
+      this.ticker('info','Host · '+this.crew.broadcast);this.pushCrew();return;
+    }
+    if(p.kind!=='player'||t>=3300000)return;
+    if(msg.t==='voice'){
+      const a=msg.packet;
+      if(!a||typeof a.body!=='string'||a.body.length>6500||!['join','leave','offer','answer','ice'].includes(a.kind))return;
+      for(const [peer,c] of this.clients)if(c.kind==='player'&&c.teamId===p.teamId&&c.role!==p.role&&
+        (c.role===a.to||(a.to==='all'&&(a.kind==='join'||a.kind==='leave'))))
+        this.send(peer,{t:'voice',from:p.role,packet:{kind:a.kind,to:a.to,body:a.body}});
+      return;
+    }
+    if(msg.t!=='order'||!msg.order)return;
+    const key=p.playerId+(msg.order.kind==='call'?'/radio':'/action');
+    if((this.orderCooldown.get(key)??0)>now)return this.send(ws,{t:'notice',text:'Let the channel clear first'});
+    this.orderCooldown.set(key,now+(msg.order.kind==='call'?1200:200));
+    const err=this.crew.act(p.teamId,p.role,msg.order,t);
+    if(err)return this.send(ws,{t:'notice',text:err});
+    this.pushCrew(p.teamId);
+  }
+
   handleInput(ws: WebSocket, msg: InputMessage): boolean {
     const ctx = this.clients.get(ws);
     if (!ctx || ctx.kind !== 'player' || ctx.role !== 'RACER') return false;

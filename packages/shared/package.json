@@ -5,8 +5,7 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
-    "./map/chennai": "./src/map/chennai.ts",
-    "./map/coimbatore": "./src/map/coimbatore.ts"
+    "./map/chennai": "./src/map/chennai.ts"
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json"

@@ -127,7 +127,7 @@ describe('M3: overtaking on the same edge', () => {
     try {
       const [A, B] = w.bots as [Bot, Bot];
       // Phase 1: A pulls ahead. Phase 2: A eases off, B goes flat out and passes.
-      for (let k = 0; k < 110; k++) await tickAll(w, (i) => (k < 25 ? (i === 0 ? { throttle: 1 } : {}) : i === 0 ? { throttle: 0.25 } : { throttle: 1 }));
+      for (let k = 0; k < 150; k++) await tickAll(w, (i) => (k < 25 ? (i === 0 ? { throttle: 1 } : {}) : i === 0 ? { throttle: 0.25 } : { throttle: 1 }));
       const orders: string[] = [];
       for (const tick of w.truth.keys()) {
         const view = (bot: Bot) => {
@@ -281,7 +281,7 @@ describe('M3: prediction & reconciliation under latency and loss', () => {
     const r4 = (v: number) => Math.round(v * 10000) / 10000;
     const snapshot = (): Snapshot => {
       const s = car.state;
-      const me: NetCar = { cid: 1, id: 'me', n: 'Me', vc: 'vortex_gt', x: r2(s.x), z: r2(s.z), h: r4(s.heading), vx: r2(s.vx), vz: r2(s.vz), f: r2(s.fuel), hp: r2(s.health), tr: r2(s.tires), ni: r2(s.nitro), br: false, g: false, rs: false, bf: [], cs: '', cp: 0, hd: false, au: '' };
+      const me: NetCar = { cid: 1, id: 'me', n: 'Me', vc: 'vortex_gt', x: r2(s.x), z: r2(s.z), h: r4(s.heading), vx: r2(s.vx), vz: r2(s.vz), f: r2(s.fuel), hp: r2(s.health), tr: r2(s.tires), ni: r2(s.nitro), br: false, g: false, rs: false, bf: [], cs: '', cp: 0, hd: false, au: '', dy: [r4(s.yaw ?? 0), s.gear ?? 1, r2(s.shift ?? 0)] };
       return { t: 'snap', tick: sim.tick, simMs: sim.simMs, serverTime: 0, rain: false, released: true, ack: car.ackSeq, me, cars: [], traffic: [] };
     };
     const corrections: number[] = [];

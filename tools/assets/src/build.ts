@@ -250,6 +250,7 @@ const md = [
   '| Asset | Kind | Authors | Licence | Source | Modifications | Used for |',
   '|---|---|---|---|---|---|---|',
   ...SOURCES.map((s) => `| ${s.title} | ${s.kind} | ${s.authors} | [${s.licence}](${s.licenceUrl}) | ${s.page} | ${s.modifications} | ${s.usage} |`),
+  '| Victory music (`final.mp3`) | audio | Not recorded | Used with permission: Nanii, the event owner, confirmed on 26 Dec 2026 that it may be shared here | Supplied with the four-player source | None | Championship screen. |',
   '',
   '## Original (made for this project, no third-party licence)',
   '',

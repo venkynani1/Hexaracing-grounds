@@ -2,11 +2,11 @@ import {
   BALANCE,
   CAR_RADIUS,
   NEUTRAL_INPUT,
-  TRAFFIC_TYPES,
   TrafficSystem,
+  type Obstacle,
   VEHICLES,
   applyImpact,
-  driveEnv,
+  surface,
   forwardSpeed,
   generateBuildings,
   ProceduralBuildings,
@@ -24,6 +24,8 @@ import {
   deHeading,
   wrapAngle,
   resolveStatic,
+  resolveTraffic,
+  type TrafficBody,
   stepVehicle,
   type Building,
   type RoadNetwork,
@@ -32,7 +34,7 @@ import {
   type VehicleParams,
   type VehicleState,
   BUFFS,
-  applyBuffs,
+  applyBuffs, tune, type Tune,
   type BuffKind,
 } from '@redline/shared';
 
@@ -61,6 +63,9 @@ export const RAMMING = {
 export const STUCK = { speed: 1, offerMs: 3_000, autoMs: 6_000 } as const;
 
 export interface SimCar {
+  tune?: Tune;
+  /** the Engineer's workshop settings */
+  setup?: string;
   /** Compact id 1..N for snapshots. */
   cid: number;
   teamId: string;
@@ -408,20 +413,20 @@ export class WorldSim {
     const car = this.cars.get(teamId);
     if (!car) return;
     car.held = { ...at, reason, until };
-    car.state = { ...car.state, x: at.x, z: at.z, heading: at.heading, vx: 0, vz: 0 };
+    car.state = { ...car.state, x: at.x, z: at.z, heading: at.heading, vx: 0, vz: 0, yaw: 0 };
   }
 
   release(teamId: string, at?: { x: number; z: number; heading: number }) {
     const car = this.cars.get(teamId);
     if (!car) return;
     car.held = null;
-    if (at) car.state = { ...car.state, x: at.x, z: at.z, heading: at.heading, vx: 0, vz: 0 };
+    if (at) car.state = { ...car.state, x: at.x, z: at.z, heading: at.heading, vx: 0, vz: 0, yaw: 0 };
     car.stuckMs = 0;
   }
 
   /** Station whose zone contains the point (cars there are non-collidable so nobody can block service). */
   stationAt(x: number, z: number, pad = 0) {
-    for (const st of this.map.stations) if (Math.hypot(st.x - x, st.z - z) <= st.radius + pad) return st;
+    for (const st of this.map.stations) if ((st.x-x)**2+(st.z-z)**2 <= (st.radius+pad)**2) return st;
     return null;
   }
 
@@ -472,7 +477,7 @@ export class WorldSim {
       s = Math.min(hi, s + 8);
       p = lanePoint(net, best.de, i % 2, s);
     }
-    car.state = { ...car.state, x: p.x, z: p.z, heading: p.heading, vx: 0, vz: 0 };
+    car.state = { ...car.state, x: p.x, z: p.z, heading: p.heading, vx: 0, vz: 0, yaw: 0 };
     car.stuckMs = 0;
     return true;
   }
@@ -503,7 +508,7 @@ export class WorldSim {
         this.checkCheckpoint(car);
         if (a.kind === 'escort' && a.s >= end) {
           car.auto = null;
-          car.state = { ...car.state, vx: 0, vz: 0 };
+          car.state = { ...car.state, vx: 0, vz: 0, yaw: 0 };
           if (!car.arrival) {
             car.arrival = { mode: 'escort', tick: this.tick };
             this.arrivals.push({ teamId: car.teamId, mode: 'escort', tick: this.tick });
@@ -519,7 +524,7 @@ export class WorldSim {
           car.lastInput = e.input;
         }
         car.ticksSinceInput = 0;
-        car.state = { ...car.state, x: car.held.x, z: car.held.z, heading: car.held.heading, vx: 0, vz: 0 };
+        car.state = { ...car.state, x: car.held.x, z: car.held.z, heading: car.held.heading, vx: 0, vz: 0, yaw: 0 };
         car.braking = false;
         if (car.held.reason === 'safe' && car.held.until !== undefined && this.simMs >= car.held.until) {
           car.held = null; // Driver safe-hold expires on its own (bounded)
@@ -540,7 +545,12 @@ export class WorldSim {
         // Connection gone > 1 s: server AI brakes the car (not acknowledged; disclosed in DESIGN §4).
         // ≤ 3 ticks: hold (jitter buffer). Then extrapolate with the last input (connection trouble; the
         // client will be corrected). > 1 s: connection gone, server AI brakes (DESIGN §4). Neither is acked.
-        if (car.ticksSinceInput > STALE_INPUT_TICKS) this.drive(car, { ...NEUTRAL_INPUT, brake: 0.4 }, dt);
+        if (car.ticksSinceInput > STALE_INPUT_TICKS) {
+          // A held brake selects reverse near zero. A disconnected car must come to rest.
+          const v=forwardSpeed(car.state);
+          if(Math.abs(v)<0.6)car.state={...car.state,vx:0,vz:0,yaw:0};
+          else this.drive(car,{...NEUTRAL_INPUT,brake:v>0?0.4:0},dt);
+        }
         else if (car.ticksSinceInput > HOLD_TICKS) this.drive(car, car.lastInput, dt);
         continue;
       }
@@ -554,8 +564,8 @@ export class WorldSim {
     }
     this.resolveCarCollisions();
     const poses = this.traffic.poses();
-    this.resolveTrafficCollisions(poses);
-    const obstacles: { x: number; z: number }[] = [...this.cars.values()].map((c) => c.state);
+    this.resolveTrafficCollisions(poses, dt);
+    const obstacles: Obstacle[] = [...this.cars.values()].map((c) => c.state);
     for (const b of this.barriers) obstacles.push(b);
     this.traffic.step(dt, this.simMs, obstacles);
     this.tick++;
@@ -587,16 +597,16 @@ export class WorldSim {
   }
 
   private effectiveParams(car: SimCar) {
-    if (!car.buffs.size) return car.params;
+    if (!car.buffs.size) return tune(car.params, car.tune, car.setup);
     const active: BuffKind[] = [];
     for (const [k, until] of car.buffs) if (until > this.simMs) active.push(k);
-    return applyBuffs(car.params, active.sort());
+    return tune(applyBuffs(car.params, active.sort()), car.tune, car.setup);
   }
 
   /** One physics step of one car (shared model + static collisions + stuck detection). */
   private drive(car: SimCar, raw: VehicleInput, dt: number) {
     const input = this.released ? raw : NEUTRAL_INPUT;
-    const env = driveEnv(isOnRoad(this.net, car.state.x, car.state.z), this.rain);
+    const env = surface(this.net,car.state.x,car.state.z,this.rain);
     let s = stepVehicle(car.state, input, this.effectiveParams(car), env, dt);
     const hit = resolveStatic(s, this.buildingsNear(s.x, s.z), this.net.bounds);
     s = hit.impact > 0 ? applyImpact(hit.state, hit.impact, car.params) : hit.state;
@@ -647,9 +657,11 @@ export class WorldSim {
         const b = list[j]!;
         if (this.isGhost(a) || this.isGhost(b)) continue;
         // Cars inside a station (or held / server-driven) never collide: service and the convoy can't be blocked.
-        if (a.held || b.held || a.auto || b.auto || this.stationAt(a.state.x, a.state.z, 6) || this.stationAt(b.state.x, b.state.z, 6)) continue;
+        if (a.held || b.held || a.auto || b.auto) continue;
         const dx = b.state.x - a.state.x;
         const dz = b.state.z - a.state.z;
+        if(dx*dx+dz*dz>=R2*R2)continue;
+        if(this.stationAt(a.state.x,a.state.z,6)||this.stationAt(b.state.x,b.state.z,6))continue;
         const d = Math.hypot(dx, dz);
         if (d >= R2 || d < 1e-6) continue;
         const nx = dx / d;
@@ -701,27 +713,11 @@ export class WorldSim {
   }
 
   /** Squad car vs traffic: traffic is kinematic (it yields via its own logic); the car bounces. */
-  private resolveTrafficCollisions(poses: { x: number; z: number; type: keyof typeof TRAFFIC_TYPES; heading: number; speed: number }[]) {
+  private resolveTrafficCollisions(poses: readonly TrafficBody[], dt: number) {
     for (const car of this.cars.values()) {
       if (this.isGhost(car) || car.held || car.auto) continue;
       for (const p of poses) {
-        const r = TRAFFIC_TYPES[p.type].length / 2;
-        const dx = car.state.x - p.x;
-        const dz = car.state.z - p.z;
-        const d = Math.hypot(dx, dz);
-        const min = CAR_RADIUS + Math.min(r, 2.5);
-        if (d >= min || d < 1e-6) continue;
-        const nx = dx / d;
-        const nz = dz / d;
-        const tvx = Math.sin(p.heading) * p.speed;
-        const tvz = Math.cos(p.heading) * p.speed;
-        const rv = (car.state.vx - tvx) * nx + (car.state.vz - tvz) * nz;
-        let s = { ...car.state, x: p.x + nx * min, z: p.z + nz * min };
-        if (rv < 0) {
-          s = { ...s, vx: s.vx - 1.5 * rv * nx, vz: s.vz - 1.5 * rv * nz };
-          s = applyImpact(s, -rv, car.params);
-        }
-        car.state = s;
+        car.state = resolveTraffic(car.state, p, car.params, dt).state;
       }
     }
   }

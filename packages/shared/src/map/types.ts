@@ -1,3 +1,4 @@
+import { LANDMARKS } from './landmarks';
 /**
  * World map format. The Chennai map is DERIVED from OpenStreetMap (© OpenStreetMap contributors, ODbL 1.0)
  * by tools/mapbuild; the test grid is synthetic. Both decode into the same runtime RoadNetwork.
@@ -65,7 +66,7 @@ export interface StationDef {
 }
 
 export interface WorldMap {
-  id: 'test' | 'chennai' | 'coimbatore';
+  id: 'test' | 'chennai';
   version: string;
   net: RoadNetwork;
   /** World metres per real metre (uniform; disclosed in-game). */
@@ -91,14 +92,13 @@ export type CityMapId = Exclude<MapId, 'test'>;
 /** Player-facing names for each edition (plain text only — no logos or trademarks). */
 export const CITY_LABELS: Record<MapId, { city: string; campus: string; destShort: string; route: string }> = {
   chennai: { city: 'Chennai', campus: 'Siruseri', destShort: 'Hexaware · Siruseri', route: 'Chennai → Hexaware Siruseri' },
-  coimbatore: { city: 'Coimbatore', campus: 'India Land Tech Park, Coimbatore', destShort: 'Hexaware · India Land', route: 'Coimbatore → Hexaware India Land' },
   test: { city: 'Test City', campus: 'the test campus', destShort: 'Hexaware', route: 'Test map' },
 };
 export const cityLabels = (id: MapId | undefined) => CITY_LABELS[id ?? 'chennai'] ?? CITY_LABELS.chennai;
 
 /** Compact JSON as written by tools/mapbuild. */
 export interface MapJson {
-  id: 'chennai' | 'coimbatore';
+  id: 'chennai';
   version: string;
   scale: number;
   anchor: WorldMap['anchor'];
@@ -125,6 +125,9 @@ import type { AreaIndex, RouteSign } from './areas';
 export function edgeHalfWidth(lanes: number, oneway: boolean, laneWidth: number) {
   return (oneway ? (lanes * laneWidth) / 2 : lanes * laneWidth) + 1;
 }
+
+/** Stop line to the edge of the road being crossed, m: 1.2 gap + 3 m crossing + margin. */
+const SIGNAL_SETBACK = 4.8;
 
 /** Build the runtime network from flat arrays (used by the decoder AND by mapbuild, so both agree exactly). */
 export function buildNetwork(
@@ -167,7 +170,8 @@ export function buildNetwork(
   }
   for (const n of nodes) {
     const inc = incident[n.id]!;
-    if (inc.length >= 3) n.radius = Math.max(...inc.map((id) => edges[id]!.halfWidth)) + 2;
+    // Signalised junctions leave room for a 3 m pedestrian crossing between the stop line and the road being crossed.
+    if (inc.length >= 3) n.radius = Math.max(...inc.map((id) => edges[id]!.halfWidth)) + (n.signal ? SIGNAL_SETBACK : 2);
     else n.signal = false; // signals only at real junctions
     const first = edges[inc[0] ?? -1];
     if (first) {
@@ -210,5 +214,6 @@ export function decodeMap(j: MapJson): WorldMap {
 /** Areas no procedural building may occupy: station pads and the gate parking lot. */
 export function stationExclusions(map: WorldMap) {
   const lot = gateLayout(map).lot;
-  return [...map.stations.map((s) => ({ x: s.x, z: s.z, r: s.radius + 12 })), { x: lot.x, z: lot.z, r: lot.r + 6 }];
+  const sites = map.id==='chennai'?LANDMARKS.map(site=>({x:site.x,z:site.z,r:Math.hypot(site.w,site.d)/2+8,site})):[]; 
+  return [...sites,...map.stations.map((s) => ({ x: s.x, z: s.z, r: s.radius + 12 })), { x: lot.x, z: lot.z, r: lot.r + 6 }];
 }

@@ -22,7 +22,7 @@ import {
   type WorldMap,
 } from '@redline/shared';
 import { InputState } from '../input';
-import { Announce, MiniMap, Pedals, RaceClock, Speedo, Toast, Toasts } from '../hud/Hud';
+import { Announce, MiniMap, Pedals, RaceClock, Speedo, drivetrain, Toast, Toasts } from '../hud/Hud';
 import { PerfProbe, type ProbeReport } from '../perf/probe';
 import { detectGpu } from '../render/autoQuality';
 import { buildCorridor, type Corridor } from './corridor';
@@ -100,7 +100,7 @@ export default function SliceDrive({ map }: { map: WorldMap }) {
   const [quality, setQuality] = useState<SliceQuality>((params.get('q') as SliceQuality) || 'medium');
   const [rain, setRain] = useState(params.get('rain') === '1');
   const [load, setLoad] = useState({ p: 0, label: 'Loading' });
-  const [hud, setHud] = useState({ ms: 0, msMax: 0, speed: 0, fuel: 75, health: 100, tires: 100, nitro: 100, nitroOn: false, fps: 0, t: 0, toGo: 800, note: '' });
+  const [hud, setHud] = useState({ ms: 0, msMax: 0, speed: 0, fuel: 75, health: 100, tires: 100, nitro: 100, nitroOn: false, gear: '1', aid: '', fps: 0, t: 0, toGo: 800, note: '' });
   const [result, setResult] = useState<{ config?: unknown; report: ProbeReport; gate: Gate; device: unknown; build: unknown } | null>(null);
   const [progress, setProgress] = useState('');
   const benchLabel = (() => {
@@ -295,18 +295,8 @@ export default function SliceDrive({ map }: { map: WorldMap }) {
           p.step(inp);
           const s = p.state!;
           traffic!.step(STEP, simMs, [{ x: s.x, z: s.z }]);
-          for (const t of traffic!.poses()) {
-            const dx = s.x - t.x;
-            const dz = s.z - t.z;
-            const d = Math.hypot(dx, dz);
-            const rr = t.type === 'bus' ? 4.2 : 2.4;
-            if (d > 0.01 && d < rr) {
-              s.x += (dx / d) * (rr - d);
-              s.z += (dz / d) * (rr - d);
-              s.vx *= 0.6;
-              s.vz *= 0.6;
-            }
-          }
+          // The slice draws its own licensed car for all traffic: collide with the nominal size, not the model catalogue.
+          p.hitTraffic(traffic!.poses().map((t) => ({ ...t, id: undefined })));
           // keep the six cars around the player: anything far behind or outside the slice is recycled onto the
           // drive path 60–260 m ahead (out of sight in the haze), so there is always traffic to drive through
           {
@@ -393,6 +383,7 @@ export default function SliceDrive({ map }: { map: WorldMap }) {
             tires: s.tires,
             nitro: s.nitro,
             nitroOn: inp.nitro,
+            ...drivetrain(s, fwd),
             fps: Math.round(game.engine.getFps()),
             t: (now - readyAt) / 1000,
             toGo: Math.hypot(end.x - s.x, end.z - s.z),
@@ -449,8 +440,8 @@ export default function SliceDrive({ map }: { map: WorldMap }) {
         {hud.note && <Toast tone="warn">{hud.note}</Toast>}
         {progress && !result && <Toast tone="info">{progress}</Toast>}
       </Toasts>
-      {rain && <Announce id="rain" text="MONSOON — heavy rain. Grip −20%." expired={false} />}
-      <Speedo speed={hud.speed} nitro={hud.nitro} fuel={hud.fuel} health={hud.health} tires={hud.tires} nitroOn={hud.nitroOn} />
+      {rain && <Announce id="rain" text="MONSOON — heavy rain. Grip −25%." expired={false} />}
+      <Speedo speed={hud.speed} nitro={hud.nitro} fuel={hud.fuel} health={hud.health} tires={hud.tires} nitroOn={hud.nitroOn} gear={hud.gear} aid={hud.aid} />
       <Pedals input={input} />
       {result && <ResultPanel r={result} />}
       <a className="rh-attrib" href="/credits" target="_blank" rel="noreferrer">

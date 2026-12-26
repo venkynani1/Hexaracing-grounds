@@ -2,42 +2,110 @@
 
 Update this at the end of every session: what runs, what's tested, what's next, open risks.
 
-## 2026-12-01 — Host chooses the city (Chennai / Coimbatore) before START; merged
+## 2026-12-26 — Realism, stage 6: speed, engine sound, cameras, role links
 
-- `/host` has a "City for this event" card. `POST /api/host/city` (host key, REGISTRATION_OPEN only) saves the city
-  with the event, clears squads' start picks, audit-logs `host.city_change`, and the server rebuilds its one world on
-  that map in the same process and port. The stored city wins over `MAP` on every later boot. Locked after START.
-- Verified: 136/136 unit/integration tests (new: options, auth, invalid city, rebuild, cleared picks, same session
-  picks a Coimbatore start, lock at START); typecheck + web build clean; real server process switched
-  Chennai → Coimbatore → Chennai over HTTP with a squad registered (squad and session survived, same port).
-- NOT verified: the city card in a real browser (no browser here; no e2e for it yet), phones reconnecting through a
-  switch, a switch on the Codespace/Neon deployment. Do the switch BEFORE squads register where possible.
-- Merged `coimbatore-edition` into the work branch and `main`. Not deployed by this session.
+- Low preset is faster with the same look: surfaces drop their relief textures, the unlit headlamp is off by day, and large
+  surfaces draw last. Side by side in the software renderer, median FPS stage 5 → now: low 21 → 26. NOT run on a real phone.
+- Sound: starter and first catch, uneven idle, load, lift-off pops, turbo whistle and vent, supercharger whine. Each of the
+  four cars has its own firing orders. The three nearest vehicles are heard passing (level, side, Doppler from their real
+  movement). All synthesised. Levels and pitch were measured in a browser; nobody has listened to it yet.
+- Cockpit view: the licensed model's own cabin (its driver sits in the middle), turning wheel, live dials, one centre and two
+  door mirrors showing what is really behind. It costs an extra pass: low 26 → 18 FPS in the software renderer. The low
+  preset downloads the detailed car (2 MB) the first time this view is opened.
+- Cinematic view (kerb, tracking, wheel, crane, helicopter) and a 12 s replay, offered only at a standstill; it ends when the
+  car moves and never affects the race.
+- Engineer's workshop: tyre pressure, gearing, suspension, three choices each. Every setting is a trade (tested); see `SETUP`.
+- Captain: roads that are slow right now (from the traffic itself, same report for all squads), rain forecast 4 min ahead,
+  and a Safe route around queues, broken road and flooding. The Racer's arrow follows the same data. When rain starts the crew
+  gets a prompt linking the four roles. The Deceiver's asked-for tools (scan, decoy, shield) already existed.
+- Verified: 255/255 unit and integration tests, 4/4 timing benchmarks, 11/11 Playwright, typecheck, build.
+- Not done: tyre temperature, lighting and rain stages (waiting for the phone check), visible damage.
 
-## 2026-12-01 — Coimbatore edition (`MAP=coimbatore`)
+## 2026-12-26 — Realism, stage 5: Chennai streets
 
-- Second city on the same engine, modelled on Hexa Battlegrounds' Operation Coimbatore (same OSM elements). Destination
-  anchored on OSM way 171990123 "KGISL India Land" (India Land Tech Park); OSM has no "Hexaware" element there, so the
-  office position inside the campus is not surveyed. Full notes: `docs/COIMBATORE.md`.
-- Map: 21,347 nodes / 22,278 edges, scale 95.6 %, 7 verified starts (Gandhipuram, Coimbatore Junction, Airport, Ukkadam,
-  Thudiyalur, Sulur, Mettupalayam), courses 29.3–30.1 min for the reference car, 11 stations at real OSM fuel positions,
-  65 area names, 162 signs. New: backtrack limit for normalised courses, via-only places, junction-free spawn grids.
-- Server: `MAP` validated; an event can never change city; Chennai and Coimbatore events can share a database (start
-  catalogue no longer disabled across cities; other cities' codes refused). City text comes from `cityLabels()`.
-- Tests: unit/integration 135/135 (12 new in `coimbatore.test.ts`), typecheck clean, web build OK (Coimbatore chunk
-  842 KB / 270 KB gzip). One run of the full suite had `m7` letter-PDF text check fail once and pass on re-run and in
-  the next full run (not reproduced; watch in CI).
-- Isolated 120-player event on the Coimbatore map (`eventtest.ts --map coimbatore --no-live-check`, 30×4, 20 race
-  minutes, PGlite, build container): every check PASS except "live event untouched" = NOT RUN by design. 0 unplanned
-  disconnects, one world every sample, tick p99 worst 10.1 ms, loop delay p99 19.1 ms, RSS peak 812 MB, RTT p99 9 ms,
-  racer snapshots p50 50 / p99 58 ms, reconnection storm p95 644 ms, restart 3.0 s downtime with identical standings,
-  leaderboard = independent SQL, 109 checkpoint passes, L3–L4 actions all landed. (The container was suspended once
-  mid-run; one bandwidth sample is invalid.)
-- NOT run: Playwright e2e (no browser available in the build env — runs in GitHub Actions), perf suite
-  (`npm run test:perf`), any real phone on the Coimbatore map, any deployment. Nothing was deployed; the live
-  Chennai event/server were not touched.
-- Next: phone check `/test-drive?map=coimbatore&auto=1&bench=180&q=medium`; rehearsal on a `… TEST` event with
-  `MAP=coimbatore`; decide server host + venue network for Coimbatore; optional Coimbatore landmarks/question bank.
+- On the same building plots as before (server collision unchanged): shopfronts with Tamil and English boards, shutters,
+  awnings and goods; balconies, washing, AC units, parapets; compound walls and gates; painted walls instead of one beige.
+- On the roadside: bus shelters where traffic's buses really stop, tea stalls, parked two-wheelers, power poles with
+  cables, hoardings, people walking and waiting. Shops, boards and hoardings light up after dark.
+- On the road: manholes, drain grates, patches, cracks, oil stains; speed breakers now have the IRC:99 round-top profile
+  (3.7 m long, 0.10 m high, was a 3 m block), in the shared surface model too.
+- Six area characters (market, old city, coast, residential, IT corridor, outskirts) chosen from the OSM place name.
+- Tamil is on top and larger, after the state's name-board order (5:3:2). All shop names are invented. Font: Noto Sans
+  Tamil (OFL 1.1). Left-over Coimbatore place names removed from the sign list.
+- Verified: 244/244 unit and integration tests, 4/4 timing benchmarks, 11/11 Playwright, typecheck, build.
+- Cost, software renderer, median FPS before → after this stage: low 28.3 → 22.9, medium 11.1 → 9.4. NOT run on a real phone, and the
+  30 FPS phone gate is still open, so check this stage on a real phone before adding more.
+- Not done: flyovers and curved turning lanes (they need map and physics work), street-level models of Kelambakkam and
+  Siruseri. Nothing on the roadside is solid: a car that leaves the road passes through stalls, walls and parked bikes.
+
+## 2026-12-26 — Realism, stage 4: smarter traffic
+
+- Two-wheelers ride between lanes (or along the kerb on single lanes) past queues; city buses call at bus stops; autos pull
+  over for passengers; drivers are careful, normal or impatient by vehicle id; traffic follows a moving squad car instead of
+  braking as if it stood still.
+- Traffic is denser where junctions are dense. An evening rush runs from minute 17 to minute 47 of the event, the same for
+  every squad; vehicles join and leave only 420 m or more from every player.
+- Three ambulances in the city: traffic slows and moves to the kerb, they cross red lights slowly, with lights and a siren.
+- Fixed an older fault: in a 10-minute run on the Chennai map 51 of 500 vehicles had been standing for over 90 s and vehicles
+  overlapped in 2.6 % of checked pairs. Now 0 and 0.2 %. Junctions are kept clear and opposing drivers take turns.
+- Mix changed to more two-wheelers (20 % → 35 %). They are 79 % of registered vehicles in Chennai (Down To Earth), but that
+  is registrations, not a road count, so our share is a judgement. Peak vehicle count 500 → 560.
+- Verified: 237/237 unit and integration tests, 4/4 timing benchmarks (30 cars + 500 traffic: tick p99 3.9 ms of 10), 11/11
+  Playwright, typecheck, build. Software renderer, median FPS: low 30.5 → 28.9, medium 12.8 → 11.7. NOT run on a real phone.
+- Not done: bus shelters to stand at (streets stage), drivers differing by district, pedestrians.
+
+## 2026-12-26 — Realism, stage 3: car physics
+
+- New two-axle car model: six-speed automatic with a torque curve, weight shift, separate front and rear grip, ABS, traction
+  and stability control, own character per car. Figures, sources and what is left out: `docs/PHYSICS.md`.
+- 100-0 km/h is now 34 m dry and 44 m wet (was 25.9 and 29.4). Rain takes 25 % of the grip (was 20 %).
+- Gear and ABS/TC/ESC show on the speedometer; the engine sound follows the real gearbox. `NetCar.dy` carries the yaw
+  rate, gear and shift time so phone prediction matches the server.
+- Balance: every route is within 1 % of its stored reference time and all cars within 0.3 %, so the map is unchanged. An
+  engine tune now also helps on a slippery launch, otherwise the Engineer's reward did nothing there.
+- Browser tests: the lobby spec now closes its pages. Four of them kept rendering the finale and pushed the landmark test
+  past its 180 s limit on slower CI machines.
+- Test conditions changed, not limits: the wet/dry turn compares equal entry speeds, and the overtake script runs 2 s longer.
+- Verified: 227/227 unit and integration tests (one needed that longer script, then passed), 4/4 timing benchmarks,
+  11/11 Playwright tests, typecheck, build. NOT driven on a real phone, so the feel still needs a person's opinion.
+- Not done: tyre temperature and pressure, engine note per car, suspension in the physics.
+
+## 2026-12-26 — Realism, stage 2: traffic vehicles
+
+- 50 original models at real sizes (6 hatchbacks, 5 sedans, 5 SUVs, 4 vans, 8 motorcycles, 5 scooters, 4 city buses,
+  3 private buses, 6 trucks, 4 autos). The model follows from the vehicle id, so the server collides with the outline
+  the phone draws and nothing extra is sent (`packages/shared/src/sim/trafficModels.ts`).
+- Wheels roll and steer; brake lights, indicators, headlights and their light on the road work. Drivers indicate up to
+  45 m before a turn and take junctions as a curve. The indicator is the only new network field (sent only when on).
+- People inside are drawn in the glass shader; the low preset leaves them out.
+- Verified: 208/208 unit and integration tests, 4/4 timing benchmarks, 11/11 Playwright tests, typecheck, build. Software
+  renderer, median FPS before → after this stage: low 30.9 → 30.5, medium 12.8 → 12.8. NOT run on a real phone.
+- Not done from the assessment: bikes filtering between lanes, bus stops, auto pickups, driver types by area, rush hour,
+  emergency vehicles, wing-mirror reflections.
+
+## 2026-12-26 — Chennai only; victory music added
+
+- The second city was removed at Nanii's request: map, host city choice, server rebuild, map tools, docs and tests.
+  An old event stored on that map now stops the server with a clear error instead of moving to Chennai.
+- `final.mp3` ships with the owner's permission (docs/ASSETS.md).
+
+## 2026-12-26 — Realism, stage 1
+
+- Look: weathered road, kerb and wall surfaces, puddles, monsoon and night skies (the sky photo was upside down), softer
+  contact darkness, original everyday traffic bodies at real size, sprung bodies, synthesised engine/tyre/wind/rain
+  sound, light camera blur and grain (high/ultra only). References: `docs/reference/omr/`.
+- Fixed, each with a test: a bus or lorry could be entered at both ends (circle capped at 2.5 m), and practice used
+  another rule: server, `/test-drive` and `/slice` now share `resolveTraffic` (real outlines). Half steering turned as
+  hard as full steering at speed. The chase camera trailed 11.1 m instead of 8.2 m at 100 km/h. Practice dropped the
+  steering and brake visuals on frames without a physics step. Crossings overlapped at big junctions.
+- Signalised junctions stop traffic 2.8 m further back so a crossing fits. The map file is unchanged.
+- New views: far chase and bumper.
+- Verified: 173/173 unit and integration tests, 4/4 timing benchmarks, typecheck, build, 11/11 Playwright tests.
+- Software-rendered benchmark, median FPS before → after: low 31.3 → 29. Medium was 14.7 → 12.3 before the last
+  change. NOT run on a real phone.
+- Not changed: car against car still uses circles (the anti-ramming rules are tuned on them). Braking is still too
+  strong for real life (100–0 km/h in 25.9 m dry, 29.4 m wet); recalibrating it is part of the physics stage.
+- Next: traffic models with turning wheels and working lights, then gearbox and tyre physics, roads and shopfronts.
 
 ## 2026-11-22 — Event readiness: seed guard, venue join limit, checklist, report
 

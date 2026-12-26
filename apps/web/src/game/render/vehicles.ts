@@ -26,6 +26,9 @@ import {
   type Scene,
 } from '@babylonjs/core';
 
+import { Spring } from './suspension';
+import { WHEEL_LOCK } from './cockpit';
+
 export type WheelKey = 'FL' | 'FR' | 'RL' | 'RR';
 const WHEELS: [WheelKey, RegExp][] = [
   ['FL', /WheelFrontL/],
@@ -33,12 +36,15 @@ const WHEELS: [WheelKey, RegExp][] = [
   ['RL', /WheelRearL/],
   ['RR', /WheelRearR/],
 ];
+const STEERING_WHEEL = /InteriorSteering(Wheel|Emblem|Handle)/;
 
 export interface CarTemplate {
   body: Mesh[];
   wheels: Record<WheelKey, { meshes: Mesh[]; center: Vector3 }>;
   paint: Mesh[];
   brake: Mesh[];
+  /** the steering wheel, standing upright about its hub (detailed model only) */
+  steering: { meshes: Mesh[]; center: Vector3 } | null;
   radius: number;
   length: number;
   width: number;
@@ -76,7 +82,7 @@ export function buildCarTemplate(container: AssetContainer, scene: Scene, tag: s
   // Bake every mesh into car space.
   const groups = new Map<string, Mesh[]>();
   for (const m of geo) {
-    const wk = ancestorWheel(m) ?? 'body';
+    const wk = ancestorWheel(m) ?? (STEERING_WHEEL.test(m.name) ? 'steering' : 'body');
     m.setParent(null);
     m.bakeCurrentTransformIntoVertices();
     m.rotation.set(0, -yaw, 0);
@@ -123,12 +129,13 @@ export function buildCarTemplate(container: AssetContainer, scene: Scene, tag: s
     wheels: { FL: { meshes: [], center: Vector3.Zero() }, FR: { meshes: [], center: Vector3.Zero() }, RL: { meshes: [], center: Vector3.Zero() }, RR: { meshes: [], center: Vector3.Zero() } },
     paint: [],
     brake: [],
+    steering: null,
     radius: 0.34,
     length: max.z - min.z,
     width: max.x - min.x,
   };
   for (const [key, mesh] of merged) {
-    const wk = key.split('|')[0] as WheelKey | 'body';
+    const wk = key.split('|')[0] as WheelKey | 'body' | 'steering';
     mesh.isPickable = false;
     mesh.setEnabled(false);
     mesh.alwaysSelectAsActiveMesh = false;
@@ -136,6 +143,7 @@ export function buildCarTemplate(container: AssetContainer, scene: Scene, tag: s
     if (mat && /^Paint/.test(mat.name)) tpl.paint.push(mesh);
     if (mat && /Brakelight/.test(mat.name)) tpl.brake.push(mesh);
     if (wk === 'body') tpl.body.push(mesh);
+    else if (wk === 'steering') (tpl.steering ??= { meshes: [], center: Vector3.Zero() }).meshes.push(mesh);
     else tpl.wheels[wk].meshes.push(mesh);
   }
   // Re-centre wheels on their hubs.
@@ -153,6 +161,23 @@ export function buildCarTemplate(container: AssetContainer, scene: Scene, tag: s
     w.center = wmin.add(wmax).scale(0.5);
     tpl.radius = (wmax.y - wmin.y) / 2;
     for (const m of w.meshes) (m.position.copyFrom(w.center.scale(-1)), m.bakeCurrentTransformIntoVertices());
+  }
+  if (tpl.steering) {
+    let lo = new Vector3(Infinity, Infinity, Infinity);
+    let hi = lo.scale(-1);
+    for (const m of tpl.steering.meshes) {
+      m.refreshBoundingInfo();
+      const b = m.getBoundingInfo().boundingBox;
+      lo = Vector3.Minimize(lo, b.minimumWorld);
+      hi = Vector3.Maximize(hi, b.maximumWorld);
+    }
+    tpl.steering.center = lo.add(hi).scale(0.5).add(RIM);
+    for (const m of tpl.steering.meshes) {
+      m.position.copyFrom(tpl.steering.center.scale(-1));
+      m.bakeCurrentTransformIntoVertices();
+      m.rotation.x = -COLUMN;
+      m.bakeCurrentTransformIntoVertices();
+    }
   }
   // Paint: neutral base so per-car colour (instance buffer / material) defines it.
   for (const m of tpl.paint) {
@@ -179,6 +204,10 @@ export interface CarPose {
   nitro?: boolean;
   /** lateral slip (m/s) for tyre smoke */
   slip?: number;
+  /** for the dashboard (own car) */
+  rpm?: number;
+  gear?: string;
+  fuel?: number;
 }
 
 /** Contact shadow texture (soft ellipse), shared. */
@@ -211,18 +240,32 @@ export function contactShadow(scene: Scene, w: number, l: number): Mesh {
   return p;
 }
 
+/** The model's steering wheel, measured: its column leans back 20 degrees, and it was modelled part-way through a turn. */
+const COLUMN = 0.349;
+const WHEEL_REST = 0.19;
+/** from the middle of all its parts to the middle of the rim */
+const RIM = new Vector3(0, 0, -0.108);
+
 /** Your own car: the hero LOD, animated. */
 export class HeroCar {
   readonly root: TransformNode;
-  private readonly body: TransformNode;
+  readonly body: TransformNode;
   private readonly wheelSteer: Partial<Record<WheelKey, TransformNode>> = {};
   private readonly wheelSpin: Partial<Record<WheelKey, TransformNode>> = {};
+  private steering: TransformNode | null = null;
+  private hands = 0;
   private readonly brakeMats: PBRMaterial[] = [];
   private lastX = 0;
   private lastZ = 0;
   private lastSpeed = 0;
-  private roll = 0;
-  private pitch = 0;
+  // About 1.4 Hz with a third of critical damping: a firm road car that still settles after a stop or a bump.
+  private readonly roll = new Spring(9, 0.42);
+  private readonly pitch = new Spring(8.5, 0.38);
+  private readonly heave = new Spring(11, 0.3);
+  private accel = 0;
+  private yawRate = 0;
+  private lastHeading = NaN;
+  private bumped = 0;
   private spin = 0;
   private ghost = false;
   readonly exhaust: TransformNode;
@@ -255,6 +298,20 @@ export class HeroCar {
       this.wheelSpin[k] = spin;
       if (k[0] === 'R') this.rearWheels.push(steer);
     }
+    if (tpl.steering) {
+      const hub = new TransformNode('hero-steering', scene);
+      hub.parent = this.body;
+      hub.position.copyFrom(tpl.steering.center);
+      hub.rotation.x = COLUMN;
+      this.steering = new TransformNode('hero-steering-turn', scene);
+      this.steering.parent = hub;
+      for (const t of tpl.steering.meshes) {
+        const m = t.clone(`hero-${t.name}`, this.steering, true, false)!;
+        m.setEnabled(true);
+        m.isPickable = false;
+      }
+    }
+    this.fitRearTrim(scene);
     const sh = contactShadow(scene, tpl.width, tpl.length);
     sh.parent = this.root;
     this.exhaust = new TransformNode('hero-exhaust', scene);
@@ -270,6 +327,71 @@ export class HeroCar {
     }
   }
 
+  // Attach the rear details to the sprung body so they move with suspension pitch and roll.
+  private fitRearTrim(scene: Scene) {
+    const z = -this.tpl.length / 2;
+    const carbon = new PBRMaterial('rear-carbon', scene);
+    carbon.albedoColor.set(0.028, 0.033, 0.048);
+    carbon.metallic = 0.48;
+    carbon.roughness = 0.3;
+    const pieces: Mesh[] = [];
+    const part = (x: number, y: number, dz: number, width: number, height: number, depth: number, tilt = 0) => {
+      const m = MeshBuilder.CreateBox('trim', {width, height, depth}, scene);
+      m.position.set(x, y, z + dz);
+      m.rotation.x = tilt;
+      pieces.push(m);
+    };
+    // Wing, uprights, centre panel, plate surround and diffuser.
+    part(0, 1.19, 0.14, 1.97, 0.042, 0.24, 0.12);
+    part(0, 0.84, 0.046, 0.87, 0.095, 0.069, 0.26);
+    part(0, 0.58, -0.004, 0.56, 0.152, 0.044);
+    part(0, 0.29, 0.04, 1.58, 0.104, 0.133);
+    for (const side of [-1, 1]) {
+      part(side * 0.48, 1.055, 0.19, 0.047, 0.26, 0.115, -0.32);
+      part(side * 0.981, 1.19, 0.14, 0.021, 0.101, 0.273, 0.12);
+      for (let i = 0; i < 3; ++i) part(side * (0.14 + 0.20 * i), 0.218, 0.05, 0.025, 0.15, 0.21, 0.26);
+    }
+    const trim = Mesh.MergeMeshes(pieces, true, true)!;
+    trim.material = carbon;
+    trim.parent = this.body;
+    trim.isPickable = false;
+    const tag = new DynamicTexture('redline-tag', {width: 512, height: 128}, scene, true);
+    const c = tag.getContext() as unknown as CanvasRenderingContext2D;
+    c.fillStyle = '#eff4fc';
+    c.fillRect(0, 0, 512, 128);
+    c.fillStyle = '#1258ad';
+    c.fillRect(0, 0, 55, 128);
+    c.fillStyle = '#10141a';
+    c.font = 'bold 83px sans-serif';
+    c.fillText('TN  REDLINE', 68, 95, 427);
+    tag.update();
+    const ink = new StandardMaterial('plate-ink', scene);
+    ink.zOffset = -2;
+    ink.diffuseTexture = tag;
+    ink.emissiveTexture = tag;
+    ink.emissiveColor.set(0.42, 0.45, 0.51);
+    ink.specularColor = Color3.Black();
+    const plate = MeshBuilder.CreatePlane('plate', {width: 0.511, height: 0.118}, scene);
+    plate.position.set(0, 0.58, z - 0.044);
+    plate.parent = this.body;
+    plate.material = ink;
+    plate.isPickable = false;
+    const led = MeshBuilder.CreateBox('tail-strip', {width: 0.84, height: 0.022, depth: 0.024}, scene);
+    led.parent = this.body;
+    led.position.set(0, 0.852, z - 0.008);
+    const red = new PBRMaterial('tail-led', scene);
+    red.emissiveColor.set(1, 0.008, 0.003);
+    red.albedoColor.set(0.12, 0.001, 0.001);
+    led.material = red;
+    this.brakeMats.push(red);
+    led.isPickable = false;
+    this.body.onDisposeObservable.addOnce(() => {
+      ink.dispose(false, true);
+      carbon.dispose();
+      red.dispose();
+    });
+  }
+
   private recolor(m: Mesh, color: Color3, cache: Map<Material, PBRMaterial>) {
     const mat = m.material;
     if (!(mat instanceof PBRMaterial) || !/^Paint/.test(mat.name)) return;
@@ -278,8 +400,8 @@ export class HeroCar {
       own = mat.clone(`hero-${mat.name}`);
       // "Paint 1" = main body colour; "Paint 2" = darker accent panels.
       own.albedoColor = /Paint 2/.test(mat.name) ? color.scale(0.18) : color;
-      own.metallic = 0.25;
-      own.roughness = 0.32;
+      own.metallic = 0.43;
+      own.roughness = 0.23;
       own.clearCoat.isEnabled = true;
       own.clearCoat.intensity = 1;
       own.clearCoat.roughness = 0.04;
@@ -308,19 +430,42 @@ export class HeroCar {
       this.wheelSpin[k]!.rotation.x = this.spin;
       if (k[0] === 'F') this.wheelSteer[k]!.rotation.y = steerAngle;
     }
-    // Weight transfer: pitch with longitudinal acceleration, roll with lateral load (steer × speed²).
-    if (dt > 0) {
-      const accel = (v - this.lastSpeed) / dt;
-      this.lastSpeed = v;
-      const tp = Math.max(-0.035, Math.min(0.035, -accel * 0.006));
-      const tr = Math.max(-0.05, Math.min(0.05, (p.steer ?? 0) * v * v * 0.00012));
-      const k = 1 - Math.exp(-dt * 6);
-      this.pitch += (tp - this.pitch) * k;
-      this.roll += (tr - this.roll) * k;
-      this.body.rotation.x = this.pitch;
-      this.body.rotation.z = this.roll;
+    if (this.steering) {
+      // Hands need a moment to turn the wheel, even when a key is pressed at once.
+      this.hands += ((p.steer ?? 0) - this.hands) * (1 - Math.exp(-dt * 9));
+      this.steering.rotation.z = WHEEL_REST - this.hands * WHEEL_LOCK;
     }
-    for (const m of this.brakeMats) m.emissiveIntensity = p.braking ? 6 : 1;
+    // Weight transfer on springs: nose dives under braking, squats under power, body leans out of the corner.
+    if (dt > 0) {
+      if (Number.isNaN(this.lastHeading)) (this.lastHeading = p.heading), (this.lastSpeed = v);
+      let dh = p.heading - this.lastHeading;
+      dh = Math.atan2(Math.sin(dh), Math.cos(dh));
+      this.lastHeading = p.heading;
+      const smooth = 1 - Math.exp(-dt * 14); // the 20 Hz physics steps must not reach the springs as jerks
+      this.accel += ((v - this.lastSpeed) / dt - this.accel) * smooth;
+      this.yawRate += (dh / dt - this.yawRate) * smooth;
+      this.lastSpeed = v;
+      const lim = (x: number, m: number) => Math.max(-m, Math.min(m, x));
+      this.body.rotation.x = this.pitch.step(lim(-this.accel * 0.0036, 0.045), dt);
+      this.body.rotation.z = this.roll.step(lim(this.yawRate * v * 0.0055, 0.06), dt);
+      // Constant fine movement from the road surface, growing with speed.
+      const texture = Math.min(1, Math.abs(v) / 30) * 0.004 * (Math.sin(this.spin * 0.83) + Math.sin(this.spin * 0.31 + 1.3));
+      this.body.position.y = lim(this.heave.step(texture, dt), 0.07);
+    }
+    for (const m of this.brakeMats) m.emissiveIntensity = p.braking ? 10 : 1.8;
+  }
+
+  get lean() {
+    return { pitch: this.body.rotation.x, roll: this.body.rotation.z };
+  }
+
+  /** Speed breaker or pothole under the car: one upward kick per bump, harder the faster you hit it. */
+  hitBump(strength: number, speed: number) {
+    if (strength > 0 && this.bumped === 0) {
+      this.heave.kick(Math.min(0.9, speed * 0.045) * strength);
+      this.pitch.kick(-Math.min(0.35, speed * 0.018) * strength);
+    }
+    this.bumped = strength;
   }
 
   dispose() {

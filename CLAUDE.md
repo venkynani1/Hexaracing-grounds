@@ -5,7 +5,7 @@
 This file is loaded automatically in every Claude Code session. **Do not ask the user to re-paste the spec.** The full original brief is in `docs/SPEC.md` (authoritative, verbatim). The engineering design is in `docs/DESIGN.md`. Milestones and acceptance tests are in `docs/MILESTONES.md`. Keep `docs/PROGRESS.md` updated at the end of every working session.
 
 ## What we are building
-A 60-minute live event game: **120 players, 30 squads of exactly 4, one shared persistent 3D Chennai world**, all driving to **Hexaware Technologies, Siruseri**. A second edition, **Coimbatore → Hexaware at India Land Tech Park**, runs on the same code with `MAP=coimbatore` (docs/COIMBATORE.md). Host presses START once; the server-side **Redline Director** runs everything else. Finale: synchronized **Hexaware Gate** assessment, **Welcome Convoy** of all 30 real cars, championship reveal, commemorative offer letters.
+A 60-minute live event game: **120 players, 30 squads of exactly 4, one shared persistent 3D Chennai world**, all driving to **Hexaware Technologies, Siruseri**. Host presses START once; the server-side **Redline Director** runs everything else. Finale: synchronized **Hexaware Gate** assessment, **Welcome Convoy** of all 30 real cars, championship reveal, commemorative offer letters.
 
 Roles per squad: **P1 Racer** (drives), **P2 Engineer** (coding/debug challenges), **P3 Deceiver** (bluffing), **P4 Captain** (strategy, navigation, fuel, combined submissions; squad creator starts as Captain).
 
@@ -58,7 +58,6 @@ npm run db:generate -- --name <change>   # drizzle-kit generate (packages/db/mig
 npm run db:migrate   # apply migrations + seed catalogue to DATABASE_URL (server also migrates on boot)
 npm run map:extract  # PBF → tools/mapbuild/data/raw/chennai-extract.json (needs pyosmium + the PBF; see M5 notes)
 npm run map:build    # extract → packages/shared/src/map/chennai.map.json (graph, verified starts, calibrated courses)
-npm run map:extract:cbe && npm run map:build:cbe   # Coimbatore edition map (never touches the Chennai files)
 npm run loadtest -- --url http://localhost:2567 --bots 30 --seconds 60 --host-key <key> --start
 npm run assets:fetch # download licensed 3D/texture sources (sha256-pinned, tools/assets/sources.lock.json)
 npm run assets:build # optimise → apps/web/public/assets + regenerate docs/ASSETS.md
@@ -70,7 +69,7 @@ npm run assets:build # optimise → apps/web/public/assets + regenerate docs/ASS
 ```
 
 ## Environment variables
-See `.env.example`. Server: `DATABASE_URL`, `SESSION_SECRET`, `HOST_ADMIN_KEY`, `PORT`, `PUBLIC_WEB_ORIGIN`, `EVENT_SEED`, `MAP` (`chennai` | `coimbatore`; default for a NEW event only — the host picks the city on `/host` before START). Web: `VITE_SERVER_URL`, `VITE_WS_URL`.
+See `.env.example`. Server: `DATABASE_URL`, `SESSION_SECRET`, `HOST_ADMIN_KEY`, `PORT`, `PUBLIC_WEB_ORIGIN`, `EVENT_SEED`, `MAP` (`chennai`). Web: `VITE_SERVER_URL`, `VITE_WS_URL`.
 
 ## Current status
 M1–M8 automated acceptance tests pass locally. Visual rebuild done (docs/VISUALS.md); realistic-engine vertical slice `/slice` built and measured (docs/PERF_AUDIT.md) — the on-device 30 FPS gate (docs/ACCEPTANCE.md) is NOT yet run (no device in the build env). Do not expand the full Chennai environment until that gate passes. Open, manual and owner-dependent: phone FPS check (M2), full 60-minute rehearsal on real phones/venue Wi-Fi (M8), first deploy, CI run, approved branding. See docs/PROGRESS.md, docs/RUNBOOK.md, docs/READINESS.md and docs/EVENT_DAY.md. Production requires a private `EVENT_SEED`; the real event uses a NEW `EVENT_NAME`.
@@ -167,9 +166,13 @@ M1–M8 automated acceptance tests pass locally. Visual rebuild done (docs/VISUA
 - Full-route vegetation: `render/roadsideVeg.ts` (per-cell, deterministic per edge) feeds `slice/vegetation.ts` (`loadTemplates`/`setItems`) from `GameScene` streaming; medium+ only; `ablate.noVeg`.
 - Web: `RivalCard` + `IntelCard` in `pages/RoleConsole.tsx`; jam scramble + safe-hold controls in RacerView; level labels via `stageAt` in RacerView, ClockPanel, Projector.
 
-## Code map (Coimbatore edition)
-- `tools/mapbuild`: every script takes a city argument; `CITY_DEFS` in `src/build.ts` holds destination, starts, via-only places and `maxBacktrack`. Coimbatore uses `straightGrid` spawn grids; Chennai keeps its shipped grids (do not regenerate Chennai casually — its JSON is the tested one).
-- `@redline/shared/map/coimbatore` (own lazy chunk); `CITY_LABELS` / `cityLabels(mapId)` is the ONLY source of city/campus text — never hard-code "Chennai"/"Siruseri" in new UI or content.
-- Host chooses the city before START: `GET/POST /api/host/city` (app.ts) saves it in `world_metadata.map_version`, clears start picks, and `index.ts` rebuilds the one world in-process (`BuildOptions.restart`). The STORED city always wins over `MAP` at boot. Host UI: city card in `pages/Host.tsx`.
-- Server: `parseMap` (config.ts) rejects unknown `MAP`; `syncMapToDb` never disables other cities' `start_locations`; `setStartLocation(…, mapStartCodes)` refuses other cities' codes.
-- Tests: `apps/server/test/coimbatore.test.ts`. Load: `npx tsx tools/loadtest/src/eventtest.ts --map coimbatore --no-live-check`.
+## Code map (Realism)
+- `packages/shared/src/sim/vehicle.ts` — two-axle car, gearbox, ABS/TC/ESC (figures and sources: `docs/PHYSICS.md`). State the next step needs (`yaw`, `gear`, `shift`) must travel in `NetCar.dy`, or prediction drifts.
+- `packages/shared/src/sim/collide.ts` — `resolveTraffic`: squad car vs traffic as real-size oriented rectangles; the ONLY traffic collision rule (server, `/test-drive`, `/slice` via `Predictor.hitTraffic`).
+- `apps/web/src/game/render/`: `weathering.ts` (wear, dirt, puddles; `setPlainSurfaces` drops the noise reads on low), `bodies.ts` (the 50 original traffic bodies, one per key in `packages/shared/src/sim/trafficModels.ts`: change size there, looks here), `traffic.ts` (wheels, lights and occupants, from `VehicleMotion`), `suspension.ts`, `finish.ts`, `chase.ts` (`ChaseRig`, camera placed relative to the car), `crossings.ts` (junction paint and signal poles, worked out once per map).
+- `packages/shared/src/sim/traffic.ts` — traffic behaviour: `driverOf`, `busStopAt` (draw shelters from this, never a second list), `trafficDemand` (rush hour), `filter`, `kerbStop`, `makeWay`. Lane 0 is next to the centre line; the highest lane is the kerb.
+- `apps/web/src/game/audio/DriveAudio.ts` — synthesised sound, no audio files. `voices.ts`: one engine voice per car, passing traffic.
+- Views: `render/cockpit.ts` (dials, mirrors), `render/cinema.ts` (film shots), `render/replay.ts`; modes in `CAMERA_MODES` (`scene.ts`). `/test-drive?vehicle=phantom_x&cam=cockpit` tries a car offline.
+- Workshop settings: `SETUP` in `packages/shared/src/crew.ts`, sent as `NetCar.su`; anything that changes the car's parameters must go through `tune()` on both server and client.
+- `apps/web/src/game/render/street/` — street life per cell: `plan.ts` (district character by OSM place name, which wall faces the road, shelters from `busStopAt`), `build.ts` (merged meshes in 200 m blocks, instanced parked bikes), `atlas.ts` (the one picture sheet; Tamil first, invented shop names only), `people.ts` (instanced walkers). Visual only: nothing here is solid. `kit.ts`: a panel faces local +z, and local +x is then on the viewer's left.
+- Tests: `apps/web/test/{realism,crossings,chase,street}.test.ts`, `packages/shared/test/{collide,physics,trafficBehaviour}.test.ts`.

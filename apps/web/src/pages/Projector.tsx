@@ -15,6 +15,21 @@ export function Projector() {
   const [hostKey, setHostKey] = useState(() => sessionStorage.getItem(KEY) ?? '');
   const [draft, setDraft] = useState('');
   const [map, setMap] = useState<MapMessage | null>(null);
+  const history=useRef<MapMessage[]>([]);
+  const [replay,setReplay]=useState<MapMessage[]|null>(null);
+  const [frame,setFrame]=useState(0);
+  useEffect(()=>{
+    if(!replay)return;
+    const first=replay[0]!.serverTime,start=performance.now();
+    let index=0;
+    const timer=setInterval(()=>{
+      const time=first+performance.now()-start;
+      while(index+1<replay.length&&replay[index+1]!.serverTime<=time)index++;
+      setFrame(index);
+      if(time>replay.at(-1)!.serverTime+300)setReplay(null);
+    },50);
+    return ()=>clearInterval(timer);
+  },[replay]);
   const [clock, setClock] = useState<ClockState | null>(null);
   const [world, setWorld] = useState<WorldState | null>(null);
   const [timeline, setTimeline] = useState<ConvoyTimeline | null>(null);
@@ -39,6 +54,10 @@ export function Projector() {
   const worldMap = useWorldMap(mapId);
   const onMessage = useCallback((m: ServerMessage) => {
     if (m.t === 'map') {
+      const buffer=history.current;
+      if(buffer.length && m.serverTime<buffer.at(-1)!.serverTime) buffer.length=0;
+      buffer.push(m);
+      while(buffer.length>1 && (m.serverTime-buffer[0]!.serverTime>8000 || buffer.length>180))buffer.shift();
       setMap(m);
       for (const fn of listeners.current) fn(m);
     } else if (m.t === 'welcome' && m.kind === 'host') (setClock(m.overview.clock), setSquadNames(m.overview.squads.map((q) => q.name)));
@@ -107,6 +126,10 @@ export function Projector() {
     <main className="projector" data-testid="projector">
       <header className="topbar">
         <Brand small />
+        <button className="btn ghost" disabled={history.current.length<2&&!replay} onClick={()=>{
+          if(replay)setReplay(null);
+          else {setFrame(0);setReplay(history.current.slice())}
+        }}>{replay?'Map replay · return live':'Replay last 8s'}</button>
         <div className="proj-clock">{live ? formatClock(live.elapsedMs) : '--:--'}</div>
         <div className="proj-stage" data-testid="projector-stage">
           {live?.status === 'LIVE' ? stageAt(live.elapsedMs, cityLabels(mapId).city).label : live?.status === 'PAUSED' ? 'Paused' : 'Event lobby'}
@@ -117,8 +140,9 @@ export function Projector() {
         <div className="hint">{world?.rain ? 'Rain' : 'Dry'} {world?.closures.length ? `· Closed: ${world.closures.map((c) => c.label).join(', ')}` : ''}</div>
       </header>
       <div className="proj-grid">
-        {map && worldMap && <ProjectorMap map={map} world={worldMap} />}
+        {map && worldMap && <ProjectorMap map={replay?.[frame]??map} world={worldMap} />}
         <ol className="proj-board" data-testid="projector-standings">
+          <li className="eyebrow">Live standings</li>
           {live10.map((s) => (
             <li key={s.teamId}>
               <span className="rank">{s.rank}</span> {s.name} <b>{s.total}</b>

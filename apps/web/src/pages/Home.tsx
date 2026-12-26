@@ -15,6 +15,8 @@ export function Home({ initialCode }: { initialCode: string }) {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const existing = loadSession();
+  const [practice,setPractice]=useState(false);
+  useEffect(()=>{void api.event().then(x=>{setPractice(!!x.practice)},()=>{})},[]);
 
   useEffect(() => {
     const norm = normalizeJoinCode(code);
@@ -56,7 +58,15 @@ export function Home({ initialCode }: { initialCode: string }) {
   return (
     <main className="page narrow">
       <Brand />
-      {import.meta.env.PROD && !import.meta.env.VITE_SERVER_URL && (
+      <section className="drive-intro">
+       <div className="eyebrow">01 / 04 · Racer</div>
+       <h2>Take the wheel</h2>
+       <p>Choose a start. Drag the wheel left or right, or switch to buttons.</p>
+       <div className="city-drives"><a className="btn" href="/test-drive?place=central&amp;color=c4122d">Central</a><a className="btn" href="/test-drive?place=marina&amp;color=ff9910">Marina</a><a className="btn" href="/test-drive?place=tidel&amp;color=2b7ded">TIDEL</a><a className="btn" href="/test-drive">OMR</a></div>
+      </section>
+      {practice&&<a href="/practice" className="btn wide" style={{display:'block',textAlign:'center'}}>Try all four roles on this computer →</a>}
+      <div className="eyebrow" style={{margin:'18px 0 10px'}}>Multiplayer · Chennai → Siruseri / 60 min</div>
+      {import.meta.env.PROD && !import.meta.env.VITE_LOCAL_PLAY && !import.meta.env.VITE_SERVER_URL && (
         <div className="card notice" data-testid="no-server-notice">
           <strong>Live multiplayer server is not connected to this deployment.</strong> Squads, lobby and the live race
           need the game server (VITE_SERVER_URL). For the 3D driving experience on this device, use the{' '}
@@ -139,6 +149,8 @@ export function Home({ initialCode }: { initialCode: string }) {
           {busy ? '…' : mode === 'create' ? 'Create squad' : 'Join squad'}
         </button>
       </form>
+      <details className="card"><summary>How to play</summary><p>Each squad needs four phones or browser profiles. The Captain creates a squad and shares the code. The other players join as Racer, Engineer and Deceiver.</p><p>Pick a start. Use the first three minutes to check voice or quick calls. From minute three, complete relays for extra garage credits. Open Role tasks to earn championship points.</p><p>At 50 minutes, finish the gate challenges together. The convoy begins at 55 minutes.</p><a href="/practice">Read your role briefing</a></details>
+      <div className="cr-row"><a href="/host">Host controls</a><a href="/projector">Projector</a><a href="/credits">Credits</a></div>
     </main>
   );
 }

@@ -1,6 +1,9 @@
+import { tune } from '../crew';
+import {surface} from '../sim/surface';
 import type { VehicleCode } from '../enums';
 import type { InputMessage, InputTuple, NetCar, Snapshot } from '../protocol';
 import { applyImpact, driveEnv, NEUTRAL_INPUT, stepVehicle, VEHICLES, wrapAngle, type VehicleInput, type VehicleState } from '../sim/vehicle';
+import { resolveTraffic, type TrafficBody } from '../sim/collide';
 import { isOnRoad, resolveStatic, type Building, type RoadNetwork } from '../sim/road';
 import { applyBuffs, type BuffKind } from '../squad';
 
@@ -44,7 +47,7 @@ export class Predictor {
 
   private simulate(s: VehicleState, input: VehicleInput): VehicleState {
     if (this.held) return s;
-    const env = driveEnv(isOnRoad(this.net, s.x, s.z), this.rain);
+    const env = surface(this.net,s.x,s.z,this.rain);
     const next = stepVehicle(s, this.released ? input : NEUTRAL_INPUT, this.params, env, DT);
     const hit = resolveStatic(next, this.staticNear(next.x, next.z), this.net.bounds);
     return hit.impact > 0 ? applyImpact(hit.state, hit.impact, this.params) : hit.state;
@@ -72,17 +75,34 @@ export class Predictor {
     return seq;
   }
 
+  /** Practice modes have no server: collide with the local traffic by the server's own rule. Returns the hardest hit. */
+  hitTraffic(bodies: readonly TrafficBody[]): number {
+    let impact = 0;
+    for (const b of bodies) {
+      if (!this.state) break;
+      const hit = resolveTraffic(this.state, b, this.params, DT);
+      this.state = hit.state;
+      impact = Math.max(impact, hit.impact);
+    }
+    return impact;
+  }
+
+  /** Offline driving only: online the server's snapshot says which car it is. */
+  setVehicle(code: VehicleCode) {
+    this.baseParams = this.params = VEHICLES[code];
+  }
+
   onSnapshot(snap: Snapshot) {
     this.released = snap.released;
     this.rain = snap.rain;
     if (!snap.me) return;
     const vc = snap.me.vc as VehicleCode;
     const buffs = (snap.me.bf ?? []).map(([k]) => k as BuffKind).sort();
-    const key = `${vc}:${buffs.join(',')}`;
+    const key = `${snap.me.tune}:${snap.me.su}:${vc}:${buffs.join(',')}`;
     if (key !== this.buffKey && VEHICLES[vc]) {
       this.buffKey = key;
       this.baseParams = VEHICLES[vc];
-      this.params = applyBuffs(this.baseParams, buffs);
+      this.params = tune(applyBuffs(this.baseParams, buffs), snap.me.tune, snap.me.su);
     }
     const auth = fromNet(snap.me);
     this.held = snap.me.hd === true;
@@ -127,7 +147,7 @@ export class Predictor {
 }
 
 export function fromNet(c: NetCar): VehicleState {
-  return { x: c.x, z: c.z, heading: c.h, vx: c.vx, vz: c.vz, fuel: c.f, health: c.hp, tires: c.tr, nitro: c.ni };
+  return { x: c.x, z: c.z, heading: c.h, vx: c.vx, vz: c.vz, fuel: c.f, health: c.hp, tires: c.tr, nitro: c.ni, yaw: c.dy?.[0] ?? 0, gear: c.dy?.[1] ?? 1, shift: c.dy?.[2] ?? 0 };
 }
 
 export interface RemotePose {

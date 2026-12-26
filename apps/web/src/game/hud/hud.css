@@ -46,6 +46,9 @@
 .rh-speed-num { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; text-shadow: 0 2px 8px rgba(0, 0, 0, 0.6); margin-top: -6px; }
 .rh-speed-num b { font-size: 38px; font-weight: 900; font-style: italic; font-variant-numeric: tabular-nums; line-height: 1; }
 .rh-speed-num small { font-size: 9px; letter-spacing: 0.22em; color: rgba(255, 255, 255, 0.7); }
+/* gear, replaced by ABS / TC / ESC while that aid is working */
+.rh-speed-num i { position: absolute; top: 22px; font-size: 12px; font-weight: 800; font-style: normal; color: rgba(255, 255, 255, 0.85); }
+.rh-speed-num i.aid { font-size: 9px; top: 24px; letter-spacing: 0.08em; color: var(--amber, #ffb020); }
 .rh-bars { position: absolute; left: 50%; bottom: 4px; transform: translateX(-50%); display: flex; gap: 6px; }
 .rh-bar { display: flex; flex-direction: column; align-items: center; gap: 2px; font-size: 7.5px; letter-spacing: 0.1em; color: rgba(255, 255, 255, 0.7); }
 .rh-bar i { width: 26px; height: 3px; border-radius: 2px; background: rgba(255, 255, 255, 0.2); overflow: hidden; display: block; }
@@ -63,15 +66,11 @@
 .rh-pad.down, .rh-pad:active { transform: scale(0.94); background: rgba(255, 255, 255, 0.22); }
 .rh-pad.sm { width: 52px; height: 44px; border-radius: 14px; font-size: 10px; }
 .rh-pad.nos { color: #7fe0ff; border-color: rgba(56, 200, 255, 0.45); }
-.rh-pad.gas { height: 104px; width: 70px; background: rgba(43, 214, 123, 0.22); border-color: rgba(43, 214, 123, 0.5); }
-.rh-pad.brake { height: 78px; background: rgba(232, 17, 45, 0.22); border-color: rgba(232, 17, 45, 0.5); }
-.rh-pad.gas.down { background: rgba(43, 214, 123, 0.45); }
-.rh-pad.brake.down { background: rgba(232, 17, 45, 0.45); }
 @media (orientation: portrait) and (max-width: 520px) {
   .rh-speedo { bottom: calc(max(12px, env(safe-area-inset-bottom)) + 112px); width: 118px; height: 118px; }
   .rh-speed-num b { font-size: 32px; }
 }
-@media (max-width: 380px) { .rh-pad { width: 58px; height: 58px; } .rh-pad.gas { width: 60px; height: 92px; } .rh-pad.brake { height: 68px; } }
+@media (max-width: 380px) { .rh-pad { width: 58px; height: 58px; }  }
 
 .rh-attrib { position: absolute; left: 50%; transform: translateX(-50%); bottom: 1px; font-size: 8.5px; color: rgba(255, 255, 255, 0.6); text-shadow: 0 1px 2px #000; text-decoration: none; white-space: nowrap; z-index: 2; }
 .rh-center-banner { position: absolute; top: 30%; left: 50%; transform: translateX(-50%); padding: 8px 14px; border-radius: 12px; font-size: 13px; font-weight: 700; text-align: center; color: #ffd27a; background: rgba(10, 12, 18, 0.62); border: 1px solid rgba(255, 176, 32, 0.6); backdrop-filter: blur(8px); max-width: calc(100% - 32px); }
@@ -104,3 +103,29 @@
 .rh-entering { position: absolute; left: 50%; top: 30%; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; padding: 8px 22px 10px; border-radius: 6px; background: #0b4a9c; border: 2px solid #fff; color: #fff; font-size: clamp(18px, 4.6vw, 28px); font-weight: 800; letter-spacing: 0.01em; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35); pointer-events: none; animation: rh-enter 4s ease forwards; }
 .rh-entering small { font-size: 10px; font-weight: 600; letter-spacing: 0.2em; text-transform: uppercase; opacity: 0.8; }
 @keyframes rh-enter { 0% { opacity: 0; transform: translate(-50%, 6px); } 10%, 75% { opacity: 1; transform: translate(-50%, 0); } 100% { opacity: 0; } }
+.drive-kit{z-index:7;position:absolute;right:12px;top:calc(206px + env(safe-area-inset-top));background:#0b1222db;border:1px solid #69829a;border-radius:12px;font-size:12px;pointer-events:auto}
+.drive-kit summary{cursor:pointer;padding:8px 12px}
+.drive-kit button,.drive-kit a{display:block;margin:4px;color:#d3ebff;border:1px solid #3a475a;border-radius:8px;background:#111d2f;padding:9px;cursor:pointer;text-decoration:none}
+.drive-kit button[aria-pressed=true]{color:#60f0c1}
+.rh-replay{position:absolute;left:50%;top:18%;transform:translateX(-50%);padding:6px 14px;border-radius:6px;background:#0b0f14c7;color:#ffb13d;font-weight:700;pointer-events:none}
+.windshield{position:absolute;inset:0;pointer-events:none;overflow:hidden}
+.windshield.wet{background-image:radial-gradient(ellipse 3px 6px at 9% 35%,#30465615,#f6fbff8c 55%,transparent 80%),radial-gradient(ellipse 2px 4px at 68% 78%,#f3ffff82,transparent);background-size:85px 125px,129px 144px;animation:drips 3.5s linear infinite}
+.windshield.wet.wiping{animation:drips 3.5s linear infinite,clearGlass 1.7s ease-in-out infinite}
+.windshield i{position:absolute;top:100%;left:50%;width:62vw;height:5px;background:#121722;transform-origin:left center;animation:blade 1.7s ease-in-out infinite}
+@keyframes blade{0%,100%{transform:rotate(-174deg)}50%{transform:rotate(-20deg)}}
+@keyframes drips{to{background-position:0 125px,0 144px}}
+@keyframes clearGlass{0%,100%{opacity:.86}50%{opacity:.25}}
+@media(min-width:900px){.drive-kit{top:264px}}
+@media(max-height:500px){.drive-kit{top:150px;right:132px}.drive-kit[open]{top:55px}.rh-location{max-width:115px;font-size:9px}.rh-toasts{max-width:42vw}}
+@media(prefers-reduced-motion:reduce){.windshield.wet,.windshield.wet.wiping{animation:none}.windshield i{display:none}.windshield.wiping{opacity:.22}}
+@media(max-width:540px){
+ .rh-clock{max-width:calc(100% - 192px);gap:4px;padding:5px 7px}
+ .rh-phase{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+ .rh-time{font-size:15px;flex:none}
+ .rh-chip{padding:6px;font-size:9px}
+ .rh-location{max-width:110px;font-size:9px}
+ .rh-toast{max-width:100%;overflow-wrap:anywhere;font-size:11px}
+ .rh-toast>span{min-width:0}
+}
+.rh:has(.rh-announce) .rh-tag{display:none}
+@media(max-width:520px){.rh:has(.rh-announce.mini) .rh-toasts{top:calc(max(10px,env(safe-area-inset-top)) + 68px)}}

@@ -1,3 +1,7 @@
+import {DriveKit,assist} from './DriveKit';
+import { sirenLevel } from './render/traffic';
+import { gearboxSound, silentDrive } from './audio/DriveAudio';
+import {routePlanner} from '../crew/route';
 import { useEffect, useRef, useState } from 'react';
 import {
   CAR_FLAG_BRAKING,
@@ -10,6 +14,7 @@ import {
   Predictor,
   ProceduralBuildings,
   forwardSpeed,
+  type VehicleCode,
   formatClock,
   generateBuildings,
   type WorldMap,
@@ -25,15 +30,18 @@ import {
 import { InputState } from './input';
 import { api } from '../lib/api';
 import { drawMap, type MapDot } from './minimap';
-import { GameScene, type CameraMode, type Quality } from './scene';
+import { CAMERA_MODES, GameScene, type CameraMode, type Quality } from './scene';
 import { autoQuality } from './render/autoQuality';
-import { Announce, Arrow, MiniMap, Pedals, RaceClock, Speedo, Toast, Toasts } from './hud/Hud';
+import { Announce, Arrow, MiniMap, Pedals, RaceClock, Speedo, drivetrain, Toast, Toasts } from './hud/Hud';
 import './hud/hud.css';
 
 export type WorldFeed = Snapshot | MapMessage;
 
 export interface RacerViewProps {
   teamId: string;
+  course?:import('@redline/shared').CrewView['course'];
+  /** live queues, so that the arrow follows the same route as the Captain's map */
+  roads?:import('@redline/shared').RoadReport;
   squadName: string;
   seed: string;
   clock: ClockState | null;
@@ -51,6 +59,8 @@ interface Hud {
   fuel: number;
   health: number;
   tires: number;
+  gear: string;
+  aid: string;
   nitro: number;
   nitroOn: boolean;
   fps: number;
@@ -65,6 +75,7 @@ interface Hud {
   wpAngle: number | null;
   wpDist: number;
   /** next checkpoint guidance */
+  turn?:string;
   cpIndex: number;
   cpTotal: number;
   cpAngle: number | null;
@@ -83,11 +94,16 @@ interface Hud {
 const STEP_MS = 50;
 
 export default function RacerView(props: RacerViewProps) {
+  const aid=useRef(false);
+  const sound = useRef(silentDrive());
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const inputRef = useRef(new InputState());
   const gameRef = useRef<GameScene | null>(null);
   const [hud, setHud] = useState<Hud | null>(null);
   const [cam, setCam] = useState<CameraMode>('chase');
+  const [replaying, setReplaying] = useState(false);
+  const camRef = useRef(cam);
+  camRef.current = cam;
   const [quality, setQuality] = useState<Quality>(() => (localStorageGet('redline.quality') as Quality) || autoQuality());
   const [error, setError] = useState('');
   const mapRef = useRef<HTMLCanvasElement>(null);
@@ -117,6 +133,7 @@ export default function RacerView(props: RacerViewProps) {
     const canvas = canvasRef.current!;
     const map = props.map;
     const net = map.net;
+    const plan=routePlanner(map);
     let game: GameScene;
     try {
       game = new GameScene(canvas, map, props.seed, quality);
@@ -125,6 +142,7 @@ export default function RacerView(props: RacerViewProps) {
       return;
     }
     gameRef.current = game;
+    game.onReplay = setReplaying;
     game.setMyCar(props.teamId);
     // Same static obstacles as the server so prediction matches (procedural cells on real maps).
     const ex = stationExclusions(map);
@@ -142,7 +160,7 @@ export default function RacerView(props: RacerViewProps) {
     // Global map channel (1 Hz): every squad, always — names + far positions.
     const roster = new Map<number, { teamId: string; name: string; x: number; z: number; heading: number }>();
     let myCid = 0;
-    const traffic = new Interpolator<{ id: number; type: number; x: number; z: number; heading: number }>();
+    const traffic = new Interpolator<{ id: number; type: number; x: number; z: number; heading: number; turn: number }>();
     const input = inputRef.current;
     input.attach();
     let lastSnap: { simMs: number; at: number; trafficN: number; othersN: number } = { simMs: 0, at: performance.now(), trafficN: 0, othersN: 0 };
@@ -160,7 +178,7 @@ export default function RacerView(props: RacerViewProps) {
       if (snap.me) myCid = snap.me.cid;
       lastMe = snap.me;
       others.push(snap.serverTime, snap.cars.map(([id, x, z, h, , flags]) => ({ id, x, z, heading: h, flags })));
-      traffic.push(snap.serverTime, snap.traffic.map(([id, type, x, z, h]) => ({ id, type, x, z, heading: h })));
+      traffic.push(snap.serverTime, snap.traffic.map(([id, type, x, z, h, turn]) => ({ id, type, x, z, heading: h, turn: turn ?? 0 })));
       lastSnap = { simMs: snap.simMs, at: performance.now(), trafficN: snap.traffic.length, othersN: snap.cars.length };
       game.setRain(snap.rain);
     });
@@ -182,7 +200,8 @@ export default function RacerView(props: RacerViewProps) {
         if (acc > STEP_MS * 5) acc = STEP_MS * 5;
         while (acc >= STEP_MS) {
           acc -= STEP_MS;
-          const inp = input.sample(STEP_MS / 1000);
+          let inp = input.sample(STEP_MS / 1000,predictor.state?forwardSpeed(predictor.state):0);
+          if(aid.current&&predictor.state)inp=assist(inp,predictor.state,net,lastSnap.simMs,props.seed,predictor.rain);
           lastInput = inp;
           // Only send once we have authoritative state to predict from (exactly-once input application).
           if (predictor.state) propsRef.current.send(predictor.stepMessage(inp));
@@ -194,6 +213,7 @@ export default function RacerView(props: RacerViewProps) {
         const st = pose.state;
         const fwd = forwardSpeed(st);
         const lat = st.vx * Math.cos(st.heading) - st.vz * Math.sin(st.heading);
+        sound.current = { speed: Math.abs(fwd), throttle: live ? lastInput.throttle : 0, slip: Math.abs(lat) + (lastInput.handbrake && fwd > 5 ? 3 : 0), nitro: lastInput.nitro && st.nitro > 0, rain: predictor.rain, ...gearboxSound(st, fwd, live ? lastInput.throttle : 0), siren: sound.current.siren, car: (lastMe?.vc as VehicleCode | undefined) ?? 'vortex_gt', inside: camRef.current === 'cockpit', at: { x: pose.x, z: pose.z, heading: pose.heading }, around: sound.current.around };
         game.updateMe({
           x: pose.x,
           z: pose.z,
@@ -204,8 +224,11 @@ export default function RacerView(props: RacerViewProps) {
           speed: fwd,
           nitro: lastInput.nitro && st.nitro > 0,
           slip: Math.abs(lat) + (lastInput.handbrake && fwd > 5 ? 3 : 0),
+          rpm: sound.current.rpm,
+          gear: drivetrain(st, fwd).gear,
+          fuel: st.fuel,
         });
-        game.updateCamera(pose, Math.abs(forwardSpeed(pose.state)), frameDt);
+        game.updateCamera({ ...pose, nitro: lastInput.nitro && st.nitro > 0 }, Math.abs(forwardSpeed(pose.state)), frameDt);
       }
       const near = others.sample(serverNow);
       game.updateOthers(
@@ -228,14 +251,18 @@ export default function RacerView(props: RacerViewProps) {
         const jam = jamUntilRef.current > performance.now(); // Deceiver signal jam: navigation display scrambled
         if (ctx)
           drawMap(ctx, net, dots, {
-            route: course && !jam ? courseRoute(map, course.des) : undefined,
-            marks: jam ? undefined : course?.checkpoints.map((c, i) => ({ x: c.x, z: c.z, next: i === lastMe?.cp })),
+            route: undefined,
+            marks: undefined,
             target: jam ? undefined : wpNode,
           });
       }
-      game.updateTraffic(traffic.sample(serverNow));
+      const around = traffic.sample(serverNow);
+      game.updateTraffic(around);
+      sound.current.around = around;
+      if (pose) sound.current.siren = sirenLevel(around, pose.x, pose.z);
       game.updateSignals(lastSnap.simMs + (live ? now - lastSnap.at : 0));
       game.setClosures(propsRef.current.world?.closures ?? []);
+      game.setDusk(((clock?.elapsedMs??0)/60000-25)/24);
       game.scene.render();
       if (now - resAt > 500) {
         resAt = now;
@@ -251,6 +278,7 @@ export default function RacerView(props: RacerViewProps) {
           tires: s.tires,
           nitro: s.nitro,
           nitroOn: lastInput.nitro,
+          ...drivetrain(s, forwardSpeed(s)),
           fps: Math.round(game.engine.getFps()),
           scale: game.renderScale,
           released: predictor.released,
@@ -269,10 +297,12 @@ export default function RacerView(props: RacerViewProps) {
             const course = lastMe?.cs ? map.courses[lastMe.cs] : undefined;
             const cp = course?.checkpoints[lastMe?.cp ?? 0];
             if (!course || !cp) return { cpIndex: lastMe?.cp ?? 0, cpTotal: course?.checkpoints.length ?? 0, cpAngle: null, cpDist: 0 };
+            const nav=plan({...lastMe!,x:pose.x,z:pose.z,h:pose.heading},propsRef.current.course??'Quick',propsRef.current.world,propsRef.current.roads);
             return {
+              turn:nav?nav.cue+' · '+nav.label+' · '+nav.metres+' m':undefined,
               cpIndex: lastMe!.cp,
               cpTotal: course.checkpoints.length,
-              cpAngle: Math.atan2(cp.x - pose.x, cp.z - pose.z) - pose.heading,
+              cpAngle:nav?.angle??(Math.atan2(cp.x - pose.x, cp.z - pose.z) - pose.heading),
               cpDist: Math.hypot(cp.x - pose.x, cp.z - pose.z),
             };
           })(),
@@ -318,7 +348,7 @@ export default function RacerView(props: RacerViewProps) {
   const phase = PHASES.find((p) => p.id === clock?.phase);
   const jammed = jamUntilRef.current > performance.now();
   const safe = props.squad?.safeHold;
-  const cams: CameraMode[] = ['chase', 'hood', 'top'];
+  const cams = CAMERA_MODES;
   const qualities: Quality[] = ['low', 'medium', 'high', 'ultra'];
   const debug = typeof location !== 'undefined' && new URLSearchParams(location.search).has('debug');
   const ann = props.world?.announcement;
@@ -357,6 +387,8 @@ export default function RacerView(props: RacerViewProps) {
           {hud?.fps ?? 0} fps
         </span>
       </div>
+      <DriveKit sound={sound} health={hud?.health??100} glass={cam==='hood'||cam==='cockpit'} rain={!!props.world?.rain} aid={aid} active={clock?.status==='LIVE'} replay={(hud?.speed??0)<4?()=>gameRef.current?.playReplay():undefined}/>
+      {replaying&&<div className="rh-replay">Replay</div>}
       <MiniMap canvasRef={mapRef} />
       {ann && <Announce id={`${ann.atMs}`} text={ann.text} expired={elapsed - ann.atMs > 12_000 || elapsed < ann.atMs - 1000} />}
       <Toasts>
@@ -378,7 +410,7 @@ export default function RacerView(props: RacerViewProps) {
             {hud.cpIndex < hud.cpTotal ? (
               <>
                 <Arrow angle={hud.cpAngle ?? 0} />
-                {hud.cpIndex === hud.cpTotal - 1 ? 'Hexaware Gate' : `Checkpoint ${hud.cpIndex + 1}/${hud.cpTotal}`} · {Math.round(hud.cpDist)} m
+                {hud.turn??('Checkpoint '+(hud.cpIndex+1)+' · '+Math.round(hud.cpDist)+' m')}
               </>
             ) : (
               <>All checkpoints cleared ✓</>
@@ -412,7 +444,7 @@ export default function RacerView(props: RacerViewProps) {
           Safe reset to lane
         </button>
       )}
-      <Speedo speed={hud?.speed ?? 0} nitro={hud?.nitro ?? 0} fuel={hud?.fuel ?? 0} health={hud?.health ?? 0} tires={hud?.tires ?? 0} nitroOn={hud?.nitroOn} />
+      <Speedo speed={hud?.speed ?? 0} nitro={hud?.nitro ?? 0} fuel={hud?.fuel ?? 0} health={hud?.health ?? 0} tires={hud?.tires ?? 0} nitroOn={hud?.nitroOn} gear={hud?.gear} aid={hud?.aid} />
       <Pedals input={inputRef.current} />
       {debug && (
         <div className="rh-debug mono">
@@ -429,19 +461,6 @@ export default function RacerView(props: RacerViewProps) {
 function waypointNode(map: WorldMap, squad: SquadView | null) {
   const wp = squad?.waypoint ? map.waypoints.find((w) => w.id === squad.waypoint) : null;
   return wp ? map.net.nodes[wp.node]! : null;
-}
-
-const routeCache = new WeakMap<number[], { x: number; z: number }[]>();
-function courseRoute(map: WorldMap, des: number[]) {
-  let r = routeCache.get(des);
-  if (!r) {
-    r = des.map((de) => {
-      const e = map.net.edges[de >> 1]!;
-      return map.net.nodes[de & 1 ? e.a : e.b]!;
-    });
-    routeCache.set(des, r);
-  }
-  return r;
 }
 
 /** Racer's slice of squad play: own private clue, Captain's waypoint arrow, buffs. */

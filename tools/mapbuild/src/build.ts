@@ -1,5 +1,5 @@
 /**
- * OSM extract → CODE REDLINE city map (Chennai or Coimbatore; `tsx src/build.ts [chennai|coimbatore]`).
+ * OSM extract → CODE REDLINE city map (Chennai; `tsx src/build.ts [chennai]`).
  * Input : tools/mapbuild/data/raw/<city>-extract.json (from extract.py; © OpenStreetMap contributors, ODbL 1.0)
  * Output: packages/shared/src/map/<city>.map.json  (a Derivative Database under ODbL — attribution shipped with it)
  */
@@ -25,8 +25,8 @@ import {
 } from '@redline/shared';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
-const CITY = (process.argv[2] ?? 'chennai') as 'chennai' | 'coimbatore';
-if (CITY !== 'chennai' && CITY !== 'coimbatore') throw new Error(`unknown city ${CITY}`);
+const CITY = (process.argv[2] ?? 'chennai') as 'chennai';
+if (CITY !== 'chennai') throw new Error(`unknown city ${CITY}`);
 const RAW = path.join(ROOT, `tools/mapbuild/data/raw/${CITY}-extract.json`);
 const OUT = path.join(ROOT, `packages/shared/src/map/${CITY}.map.json`);
 
@@ -67,36 +67,12 @@ interface CityDef {
   /** reject candidate courses where more than this share of the route runs back along itself (within 150 m) */
   maxBacktrack?: number;
 }
-const CITY_DEFS: Record<'chennai' | 'coimbatore', CityDef> = {
+const CITY_DEFS: Record<'chennai', CityDef> = {
   chennai: {
     destOsm: 'n6572344272', // "Hexaware Technologies", office=it, SIPCOT IT Park Siruseri
     destName: 'Hexaware Technologies, Siruseri — campus road gate',
     bboxLabel: '12.58–13.12 N, 80.05–80.32 E',
     starts: {} as CityDef['starts'], // filled from START_OSM_CHENNAI below
-  },
-  coimbatore: {
-    // OpenStreetMap has no element named "Hexaware" in Coimbatore. The destination is the campus the office is in:
-    // way 171990123 "KGISL India Land" (landuse=commercial; India Land Tech Park / CHIL SEZ, Keeranatham) — the same
-    // element the Hexa Battlegrounds Coimbatore map is centred on. The gate is the nearest public-road node to it.
-    destOsm: 'w171990123',
-    destName: 'Hexaware — India Land Tech Park (CHIL SEZ), Coimbatore — campus road gate',
-    bboxLabel: '10.90–11.34 N, 76.80–77.16 E',
-    starts: {
-      gandhipuram: { name: 'Gandhipuram', osm: 'n295998158' }, // place=suburb
-      coimbatore_junction: { name: 'Coimbatore Junction', osm: 'n13326713960' }, // railway=stop "Coimbatore Junction"
-      airport: { name: 'Coimbatore Airport', osm: 'w128979883' }, // building "Coimbatore International Airport" (terminal)
-      ukkadam: { name: 'Ukkadam', osm: 'n803691379' }, // place=suburb
-      thudiyalur: { name: 'Thudiyalur', osm: 'n247429168' }, // place=suburb
-      sulur: { name: 'Sulur', osm: 'n803091162' }, // place=town
-      mettupalayam: { name: 'Mettupalayam', osm: 'n249984401' }, // place=town
-    },
-    vias: {
-      singanallur: { name: 'Singanallur', osm: 'n802370000' }, // place=suburb
-      annur: { name: 'Annur', osm: 'n778230836' }, // place=town
-      saravanampatti: { name: 'Saravanampatti', osm: 'n1450492159' }, // place=suburb (OSM spelling "Sarvanampatti")
-      keeranatham: { name: 'Keeranatham', osm: 'n1829464870' }, // place=village
-    },
-    maxBacktrack: 0.12,
   },
 };
 const START_OSM_CHENNAI: Record<string, { name: string; osm: string }> = {
@@ -390,7 +366,7 @@ function snap(net: RoadNetwork, lat: number, lon: number, scale: number) {
 }
 
 /**
- * Six-slot spawn grid on the course. `straight` (Coimbatore; Chennai keeps its shipped grids) moves the grid forward
+ * Six-slot spawn grid on the course. `straight` (optional alignment) moves the grid forward
  * (≤ 400 m) to the first straight run so no car spawns inside a junction or around a corner, and measures every slot
  * along its own edge, so short first edges can never stack two cars on one spot.
  */

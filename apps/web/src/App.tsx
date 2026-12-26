@@ -1,3 +1,4 @@
+import { Practice } from './pages/Practice';
 import { usePath } from './lib/router';
 import { Home } from './pages/Home';
 import { Lobby } from './pages/Lobby';
@@ -10,6 +11,7 @@ import { BenchmarkPage } from './pages/BenchmarkPage';
 
 export function App() {
   const path = usePath();
+  if(path==='/practice')return <Practice/>;
   if (path.startsWith('/credits')) return <Credits />;
   if (path.startsWith('/test-drive')) return <TestDrivePage />;
   if (path.startsWith('/slice')) return <SlicePage />;

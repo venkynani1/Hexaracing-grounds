@@ -5,7 +5,6 @@
  */
 import WebSocket from 'ws';
 import { chennaiMap } from '@redline/shared/map/chennai';
-import { coimbatoreMap } from '@redline/shared/map/coimbatore';
 import {
   Predictor,
   ProceduralBuildings,
@@ -102,7 +101,7 @@ export class Bot {
     this.roomId = w.roomId;
     this.seed = w.world.seed;
     // Same map + same procedural obstacles as the server, so prediction matches.
-    const map = w.world.map === 'chennai' ? chennaiMap() : w.world.map === 'coimbatore' ? coimbatoreMap() : testMap();
+    const map = w.world.map === 'chennai' ? chennaiMap() : testMap();
     if (map.id === 'test') this.predictor = new Predictor(map.net, generateBuildings(map.net, this.seed));
     else {
       const pb = new ProceduralBuildings(map.net, this.seed);

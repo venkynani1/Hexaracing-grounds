@@ -9,9 +9,9 @@ import type { VegItem } from '../slice/build';
 
 const SPACING = 12; // m between candidate spots along a verge (measured: 21 m looked bare)
 const PICK: [string, number][] = [
-  ['palm_straight', 0.16],
-  ['palm_bend', 0.08],
-  ['palm_dual', 0.05],
+  ['palm_straight', 0.24],
+  ['palm_bend', 0.03],
+  ['palm_dual', 0.02],
   ['ficus', 0.17],
   ['copal', 0.1],
   ['cecropia', 0.06],

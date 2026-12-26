@@ -13,6 +13,7 @@ import {
   type Scene,
 } from '@babylonjs/core';
 import { ASSET_BASE, tiled } from './assets';
+import { weather, type WeatheringPlugin } from './weathering';
 
 export interface WorldMaterials {
   asphalt: PBRMaterial;
@@ -30,6 +31,10 @@ export interface WorldMaterials {
   palmTrunk: PBRMaterial;
   palmLeaf: PBRMaterial;
   setWet(wet: boolean): void;
+  /** Low preset: ground surfaces keep their photo colour but drop the relief and gloss maps, their dearest part. */
+  setSimple(on: boolean): void;
+  /** Every surface that gets wet; other builders add theirs. */
+  wetSurfaces: WeatheringPlugin[];
 }
 
 function pbr(scene: Scene, name: string, o: { albedo?: BaseTexture; color?: Color3; bump?: BaseTexture; rough?: number; metal?: number; uv?: number }) {
@@ -111,7 +116,8 @@ function frondTexture(scene: Scene): DynamicTexture {
 }
 
 export function createWorldMaterials(scene: Scene): WorldMaterials {
-  const asphalt = pbr(scene, 'asphalt', { albedo: tiled(scene, 'asphalt_diff.webp', 16), bump: tiled(scene, 'asphalt_nor.webp', 8), rough: 0.92, color: new Color3(0.78, 0.78, 0.8) });
+  const asphalt = pbr(scene, 'asphalt', { albedo: tiled(scene, 'asphalt_diff.webp', 16), bump: tiled(scene, 'asphalt_nor.webp', 8), rough: 0.92, color: new Color3(0.7, 0.69, 0.68) });
+  asphalt.environmentIntensity = 1;
   asphalt.metallicTexture = tiled(scene, 'asphalt_rough.webp', 4);
   asphalt.useRoughnessFromMetallicTextureGreen = true;
   asphalt.useRoughnessFromMetallicTextureAlpha = false;
@@ -121,10 +127,10 @@ export function createWorldMaterials(scene: Scene): WorldMaterials {
   const concrete = pbr(scene, 'concrete', { albedo: concreteTex, rough: 0.9 });
   const kerb = pbr(scene, 'kerb', { albedo: concreteTex, rough: 0.85, color: new Color3(0.92, 0.92, 0.9) });
   const median = pbr(scene, 'median', { albedo: concreteTex, rough: 0.8 });
-  const grass = pbr(scene, 'grass', { albedo: tiled(scene, 'grass_diff.webp'), rough: 0.95, color: new Color3(0.9, 0.9, 0.85) });
-  const paintWhite = pbr(scene, 'paint-white', { color: new Color3(0.92, 0.92, 0.88), rough: 0.6 });
-  const paintYellow = pbr(scene, 'paint-yellow', { color: new Color3(0.95, 0.72, 0.08), rough: 0.6 });
-  for (const p of [paintWhite, paintYellow]) (p.zOffset = -1), (p.emissiveColor = p.albedoColor.scale(0.12));
+  const grass = pbr(scene, 'grass', { albedo: tiled(scene, 'leafygrass_diff.webp'), rough: 0.95, color: new Color3(0.62, 0.64, 0.55) });
+  const paintWhite = pbr(scene, 'paint-white', { color: new Color3(0.66, 0.65, 0.61), rough: 0.7 });
+  const paintYellow = pbr(scene, 'paint-yellow', { color: new Color3(0.68, 0.45, 0.07), rough: 0.7 });
+  for (const p of [paintWhite, paintYellow]) (p.zOffset = -1), (p.emissiveColor = p.albedoColor.scale(0.03));
   const facade = (file: string, rough: number, metal: number) => {
     const t = tiled(scene, file, 4);
     return pbr(scene, `facade-${file}`, { albedo: t, rough, metal });
@@ -141,7 +147,36 @@ export function createWorldMaterials(scene: Scene): WorldMaterials {
   palmLeaf.backFaceCulling = false;
   palmLeaf.twoSidedLighting = true;
 
-  const dry = { asphaltRough: 0.92, asphaltColor: asphalt.albedoColor.clone() };
+  const facades = {
+    glassTower: facade('facade019a_diff.webp', 0.25, 0.4),
+    glassOffice: facade('facade001_diff.webp', 0.14, 0.7),
+    office: facade('facade006_diff.webp', 0.5, 0.2),
+    apartment: facade('facade018a_diff.webp', 0.75, 0),
+    plaster,
+  };
+  // The scanned glass panels are near-black without the sky they reflected: lift them to weathered blue-grey glass.
+  facades.glassOffice.albedoColor = new Color3(1.9, 1.95, 2);
+  facades.glassTower.albedoColor = new Color3(1.9, 1.9, 1.82);
+
+  // Wear, by how each surface ages (reference photos: docs/reference/omr).
+  const road = weather(asphalt, { macro: 0.55, dust: 0.3, puddles: true });
+  const wetSurfaces = [
+    road,
+    weather(pavers, { macro: 0.5, dust: 0.35, puddles: true }),
+    weather(kerb, { macro: 0.5, dust: 0.3 }),
+    weather(median, { macro: 0.5, dust: 0.45 }),
+    weather(concrete, { macro: 0.5, dust: 0.3, grime: 0.6 }),
+    weather(grass, { macro: 0.75, dust: 0.75, dustColor: new Color3(0.3, 0.235, 0.16), puddles: true }),
+    weather(paintWhite, { macro: 0.3, dust: 0.25, chip: 0.42 }),
+    weather(paintYellow, { macro: 0.3, dust: 0.25, chip: 0.42 }),
+    weather(roof, { macro: 0.6 }),
+    weather(plaster, { macro: 0.3, grime: 0.8 }),
+    weather(facades.apartment, { macro: 0.3, grime: 0.55 }),
+    weather(facades.office, { macro: 0.25, grime: 0.4 }),
+    weather(facades.glassTower, { macro: 0.2, grime: 0.3 }),
+    weather(facades.glassOffice, { macro: 0.15, grime: 0.25 }),
+  ];
+  const relief = [asphalt, pavers, concrete, kerb, median, grass].map((m) => [m, m.bumpTexture, m.metallicTexture] as const);
   return {
     asphalt,
     pavers,
@@ -151,30 +186,22 @@ export function createWorldMaterials(scene: Scene): WorldMaterials {
     grass,
     paintWhite,
     paintYellow,
-    facades: {
-      glassTower: facade('facade019a_diff.webp', 0.25, 0.4),
-      glassOffice: facade('facade001_diff.webp', 0.2, 0.5),
-      office: facade('facade006_diff.webp', 0.5, 0.2),
-      apartment: facade('facade018a_diff.webp', 0.75, 0),
-      plaster,
-    },
+    facades,
     roof,
     metal,
     darkMetal,
     palmTrunk,
     palmLeaf,
     setWet(wet: boolean) {
-      // Wet asphalt: darker, much smoother (sky + headlight reflections), the roughness map is ignored.
-      asphalt.albedoColor = wet ? dry.asphaltColor.scale(0.55) : dry.asphaltColor;
-      asphalt.metallicTexture = wet ? null : asphalt.metallicTexture;
-      asphalt.roughness = wet ? 0.18 : dry.asphaltRough;
-      if (!wet && !asphalt.metallicTexture) {
-        asphalt.metallicTexture = tiled(scene, 'asphalt_rough.webp', 4);
-        asphalt.useRoughnessFromMetallicTextureGreen = true;
-      }
-      pavers.roughness = wet ? 0.35 : 0.85;
-      pavers.albedoColor = wet ? new Color3(0.7, 0.7, 0.7) : new Color3(1, 1, 1);
+      for (const p of wetSurfaces) p.wet = wet ? 1 : 0;
+      // A film of water fills the fine texture of the asphalt: flatter normals, stronger mirror of the sky.
+      asphalt.environmentIntensity = wet ? 2.6 : 1;
+      if (asphalt.bumpTexture) asphalt.bumpTexture.level = wet ? 0.3 : 1;
     },
+    setSimple(on) {
+      for (const [m, bump, gloss] of relief) (m.bumpTexture = on ? null : bump), (m.metallicTexture = on ? null : gloss);
+    },
+    wetSurfaces,
   };
 }
 
@@ -188,11 +215,11 @@ export function createSky(scene: Scene, lowEnd: boolean): { dome: Mesh; env: HDR
   } catch (e) {
     console.warn('[sky] HDR environment unavailable', e);
   }
-  // UV-mapped dome: sphere UVs are equirectangular (v = 0 at the bottom pole), so the photo's horizon sits
-  // exactly at eye level for every heading. Lower hemisphere is hidden by the ground plane + haze.
+  // UV-mapped dome: Babylon's sphere has v = 0 at the TOP pole, like the photo's first row, so the image must not be
+  // flipped on upload (a flip shows the mirror-smeared lower half of the capture as the sky). Horizon at eye level.
   const dome = MeshBuilder.CreateSphere('sky', { diameter: 5000, segments: 32, sideOrientation: Mesh.BACKSIDE }, scene);
   const mat = new StandardMaterial('sky-mat', scene);
-  const tex = new Texture(`${ASSET_BASE}/env/sky.webp`, scene, true, true);
+  const tex = new Texture(`${ASSET_BASE}/env/sky.webp`, scene, true, false);
   tex.uScale = -1;
   tex.wrapU = Texture.WRAP_ADDRESSMODE;
   tex.wrapV = Texture.CLAMP_ADDRESSMODE;
