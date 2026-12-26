@@ -123,8 +123,10 @@ class Builder {
     if (opts.arch) this.disc(r * 1.17, 0.12, x - s * 0.072, r * 1.17 + 0.01, z, [0.006, 0.006, 0.006], Surface.matte);
     const mid = x - (s * w) / 2;
     const from = this.parts.length;
-    this.disc(r, w, mid, r, z, RUBBER, Surface.matte);
-    this.disc(r * 0.64, 0.02, x + s * 0.003, r, z, [0.05, 0.05, 0.052], Surface.matte, 12);
+    this.disc(r, w, mid, r, z, RUBBER, Surface.matte, 22);
+    // Bright rim edge, and the dark barrel seen between the spokes.
+    this.disc(r * 0.68, 0.016, x + s * 0.001, r, z, STEEL, Surface.metal, 16);
+    this.disc(r * 0.6, 0.02, x + s * 0.003, r, z, [0.012, 0.012, 0.013], Surface.matte, 14);
     this.spokes(r * 0.62, 5, x + s * 0.014, r, z);
     this.disc(r * 0.17, 0.035, x + s * 0.012, r, z, STEEL, Surface.metal, 8);
     this.turning(from, r, z, opts.steer ? mid : 0);

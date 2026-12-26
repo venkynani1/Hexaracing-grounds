@@ -55,6 +55,39 @@ const ancestorWheel = (m: AbstractMesh): WheelKey | null => {
   return null;
 };
 
+/** The brake calliper is bolted to the hub: it steers with the wheel but does not go round with it. */
+const isCalliper = (m: Mesh) => m.material?.name === 'Brake';
+
+/**
+ * How far a wheel was turned when it was modelled, radians: a wheel that points straight ahead is as narrow as it can be.
+ * The source car has its front wheels steered, and rolling them about the car's axle made them wobble.
+ */
+export function modelledSteer(points: readonly { x: number; z: number }[]): number {
+  const width = (a: number) => {
+    const c = Math.cos(a);
+    const s = Math.sin(a);
+    let lo = Infinity;
+    let hi = -Infinity;
+    for (const p of points) {
+      const x = p.x * c - p.z * s;
+      if (x < lo) lo = x;
+      if (x > hi) hi = x;
+    }
+    return hi - lo;
+  };
+  let best = 0;
+  for (const step of [0.05, 0.005, 0.0005]) {
+    const from = best;
+    for (let i = -14; i <= 14; i++) if (width(from + i * step) < width(best)) best = from + i * step;
+  }
+  return best;
+}
+
+/** Angle of the front wheels, radians. At speed the tyres reach their limit after a few degrees, so that is all a driver turns them. */
+export function wheelAngle(steer: number, speed: number): number {
+  return steer * Math.min(0.55, 0.05 + Math.atan((2.7 * 9) / Math.max(1, speed * speed)));
+}
+
 /** Normalise a loaded car container into merged, re-centred templates (disabled; used as instance sources). */
 export function buildCarTemplate(container: AssetContainer, scene: Scene, tag: string): CarTemplate {
   container.addAllToScene();
@@ -160,7 +193,19 @@ export function buildCarTemplate(container: AssetContainer, scene: Scene, tag: s
     }
     w.center = wmin.add(wmax).scale(0.5);
     tpl.radius = (wmax.y - wmin.y) / 2;
-    for (const m of w.meshes) (m.position.copyFrom(w.center.scale(-1)), m.bakeCurrentTransformIntoVertices());
+    const tread = w.meshes.filter((m) => /^Tire/.test(m.material?.name ?? ''));
+    const rim: { x: number; z: number }[] = [];
+    for (const m of tread) {
+      const p = m.getVerticesData('position')!;
+      for (let i = 0; i < p.length; i += 3) rim.push({ x: p[i]!, z: p[i + 2]! });
+    }
+    const straight = k[0] === 'F' && rim.length ? -modelledSteer(rim) : 0;
+    for (const m of w.meshes) {
+      m.position.copyFrom(w.center.scale(-1));
+      m.bakeCurrentTransformIntoVertices();
+      m.rotation.y = straight;
+      m.bakeCurrentTransformIntoVertices();
+    }
   }
   if (tpl.steering) {
     let lo = new Vector3(Infinity, Infinity, Infinity);
@@ -290,7 +335,7 @@ export class HeroCar {
       const spin = new TransformNode(`hero-spin-${k}`, scene);
       spin.parent = steer;
       for (const t of w.meshes) {
-        const m = t.clone(`hero-${t.name}`, spin, true, false)!;
+        const m = t.clone(`hero-${t.name}`, isCalliper(t) ? steer : spin, true, false)!;
         m.setEnabled(true);
         m.isPickable = false;
       }
@@ -425,14 +470,13 @@ export class HeroCar {
     this.root.rotation.y = p.heading;
     const v = p.speed ?? (dt > 0 ? dist / dt : 0);
     if (dist < 5) this.spin += (Math.sign(v) || 1) * (dist / this.tpl.radius);
-    const steerAngle = (p.steer ?? 0) * 0.55;
+    // Hands need a moment to turn the wheel, even when a key is pressed at once.
+    this.hands += ((p.steer ?? 0) - this.hands) * (1 - Math.exp(-dt * 9));
     for (const k of ['FL', 'FR', 'RL', 'RR'] as WheelKey[]) {
       this.wheelSpin[k]!.rotation.x = this.spin;
-      if (k[0] === 'F') this.wheelSteer[k]!.rotation.y = steerAngle;
+      if (k[0] === 'F') this.wheelSteer[k]!.rotation.y = wheelAngle(this.hands, Math.abs(v));
     }
     if (this.steering) {
-      // Hands need a moment to turn the wheel, even when a key is pressed at once.
-      this.hands += ((p.steer ?? 0) - this.hands) * (1 - Math.exp(-dt * 9));
       this.steering.rotation.z = WHEEL_REST - this.hands * WHEEL_LOCK;
     }
     // Weight transfer on springs: nose dives under braking, squats under power, body leans out of the corner.
@@ -576,7 +620,7 @@ class FleetCar {
           spin.parent = steer;
           for (const t of w.meshes) {
             const inst = t.createInstance(`${t.name}-i`);
-            inst.parent = spin;
+            inst.parent = isCalliper(t) ? steer : spin;
             inst.isPickable = false;
           }
           entry.spin.push(spin);

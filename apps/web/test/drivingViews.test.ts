@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { VEHICLE_CODES } from '@redline/shared';
 import { ENGINE_VOICES, Passing, passingLevel } from '../src/game/audio/voices';
 import { FilmCrew, SHOTS } from '../src/game/render/cinema';
+import { modelledSteer, wheelAngle } from '../src/game/render/vehicles';
 import { Replay, REPLAY_SECONDS } from '../src/game/render/replay';
 
 describe('engine and traffic sound', () => {
@@ -90,5 +91,31 @@ describe('replay', () => {
     r.record(0.4, { x: 301, z: 0, heading: 0 }, [], []);
     expect(r.sample(0.1)!.me.x).toBe(0);
     expect(r.sample(0.21)!.me.x).toBeGreaterThanOrEqual(300);
+  });
+});
+
+describe('wheels', () => {
+  /** a tyre 0.28 m wide and 0.77 m across, turned by `a` as the source model's front wheels are */
+  const tyre = (a: number) => {
+    const out = [];
+    for (let i = 0; i < 40; i++)
+      for (const x of [-0.14, 0.14]) {
+        const z = Math.cos((i / 40) * Math.PI * 2) * 0.385;
+        out.push({ x: x * Math.cos(a) + z * Math.sin(a), z: z * Math.cos(a) - x * Math.sin(a) });
+      }
+    return out;
+  };
+  it('finds how far a modelled wheel is turned, so it can be set straight', () => {
+    for (const a of [-0.43, -0.1, 0, 0.2, 0.43]) expect(Math.abs(modelledSteer(tyre(a)))).toBeCloseTo(Math.abs(a), 2);
+    // turning back by the answer gives a straight wheel
+    const a = modelledSteer(tyre(0.43));
+    const x = tyre(0.43).map((p) => p.x * Math.cos(a) - p.z * Math.sin(a));
+    expect(Math.max(...x) - Math.min(...x)).toBeCloseTo(0.28, 2);
+  });
+  it('turns the front wheels fully when parking and only a few degrees at speed', () => {
+    expect(wheelAngle(1, 0)).toBeCloseTo(0.55);
+    expect(wheelAngle(-1, 0)).toBeCloseTo(-0.55);
+    expect((wheelAngle(1, 28) * 180) / Math.PI).toBeLessThan(6);
+    expect(wheelAngle(0, 28)).toBe(0);
   });
 });
