@@ -37,7 +37,7 @@ import {
   type AbstractMesh,
 } from '@babylonjs/core';
 import {
-  modelOf,TRAFFIC_TYPE_BY_CODE,feature,edgesNear,surface,ProceduralBuildings, Roadside,
+  modelOf,TRAFFIC_TYPE_BY_CODE,feature,edgesNear,surface,ProceduralBuildings, Roadside, Walkers,
   generateBuildings,
   hash32,
   signalGroup,
@@ -116,7 +116,10 @@ export class GameScene {
   private readonly sun: DirectionalLight;
   private readonly mats: WorldMaterials;
   private readonly builder: WorldBuilder;
+  /** who can be hit; the test drive uses this same object */
+  readonly walkers: Walkers;
   private readonly people: People | null;
+  private simMs = 0;
   private readonly fx: Fx;
   private shadows: ShadowGenerator | null = null;
   private pipeline: DefaultRenderingPipeline | null = null;
@@ -256,7 +259,8 @@ export class GameScene {
     if(map.id==='chennai'&&!ablate.noBuildings)this.landmarks=new ChennaiLandmarks(scene);
     this.roadside = new Roadside(map, seed, this.exclusions);
     this.builder = new WorldBuilder(scene, net, this.roadside, this.mats, ablate.noBuildings ? null : procedural, ablate.noBuildings ? [] : fixed, seed, { barrier: null }, new StreetBuilder(scene, net, map.areas, seed, quality === 'low'));
-    this.people = ablate.noDetail ? null : new People(scene, net, map.areas, seed, PRESETS.ultra.people);
+    this.walkers = new Walkers(net, map.areas, seed);
+    this.people = ablate.noDetail ? null : new People(scene, net, this.walkers, PRESETS.ultra.people);
     this.fx = new Fx(scene, PRESETS[quality].particles);
     this.fleet = new CarFleet(scene, null, null);
     this.traffic = new TrafficRenderer(scene);
@@ -767,6 +771,7 @@ export class GameScene {
   }
 
   updateSignals(simMs: number) {
+    this.simMs = simMs;
     for (const c of this.cells.values()) {
       const sc = c.signals;
       if (!sc) continue;
@@ -837,7 +842,7 @@ export class GameScene {
     const m = this.camera.getWorldMatrix().m;
     this.people.look = { x: m[8]!, z: m[10]! };
     const near = () => [...this.cells].filter(([k]) => cellDist(k, ...(cellOf(x, z).split(',').map(Number) as [number, number])) <= 2).map(([, c]) => c.street.spots);
-    this.people.update(eye.x, eye.z, x, z, performance.now() / 1000, near, PRESETS[this.quality].people);
+    this.people.update(eye.x, eye.z, x, z, this.simMs, performance.now() / 1000, near, PRESETS[this.quality].people);
   }
   setRain(rain: boolean) {
     if (rain === this.rain) return;

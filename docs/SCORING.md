@@ -8,7 +8,7 @@ device and graphics preset cannot change any of these.
 
 | Category | Cap | Opportunities (status) |
 |---|---|---|
-| Driving | 250 | 10 checkpoints per course (equal fractions of reference time) × 25: **15** for reaching it under own power + **10** if no ramming or wrong-side penalty since the previous checkpoint. Checkpoints passed during the disclosed escort score **0**. **Implemented (M7).** |
+| Driving | 250 | 10 checkpoints per course (equal fractions of reference time) × 25: **15** for reaching it under own power + **10** if no ramming, wrong-side or accident penalty since the previous checkpoint. Checkpoints passed during the disclosed escort score **0**. **Implemented (M7).** |
 | Coding | 200 | Coding Round 1 (03:00–10:00) and 2 (33:00–42:00): 4 questions each. 25 first try, 10 second try, max 2 attempts. **Implemented (M4).** |
 | Deception | 150 | Bluff Round 1 (10:30–16:00) and 2 (25:00–31:00): +25 for voting the real answer; +10 per player fooled by your squad's bluff (max 50). Max 75 per round. **Implemented (M4).** |
 | Captain's strategy | 100 | Navigation Intel (24:00–31:00): 50 first try, 20 second try. **Implemented (M4).** Pit stops: +25 per service window if the confirmed service plan covers the Engineer-diagnosed system AND the Deceiver flagged the false report. **Implemented (M6).** |

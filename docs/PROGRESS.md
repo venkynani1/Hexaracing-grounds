@@ -2,6 +2,21 @@
 
 Update this at the end of every session: what runs, what's tested, what's next, open risks.
 
+## 2026-12-27 — Accident penalty for hitting people
+
+- Asked by the owner: a penalty when the car hits people crossing, kept simple. One rule: hit a person and the car stops for 2 s,
+  the screen says "Accident!", and the clean-driving points (10) at the next checkpoint are lost. Nobody is shown hurt. For 3 s
+  after the stop another hit does not count, and pushing through people below 9 km/h never does.
+- People were only a picture on each player's screen. `packages/shared/src/sim/walkers.ts` now places them from the map, the seed
+  and the simulation time, so the server and every screen agree, with nothing extra on the network. Everyone within 45 m of the
+  car is drawn on every preset.
+- People step onto the road only at zebra crossings, only while that road's signal is red, and are off it again before green. A
+  driver who stops at red and keeps to the road never hits anyone (tested along all seven routes, every lane).
+- Audit log: `driving.accident`. Cost: about 4 microseconds per car per tick.
+- Not done: people do not react to a car. Routes differ in how many crossings have people (6 from Chennai Central, 0 from three
+  starts); avoiding them costs nothing, so the maximum score is the same from every start.
+- Verified: unit tests (279), timing suite, Playwright (11), typecheck, build, screenshots from the software renderer.
+
 ## 2026-12-27 — Sharp picture on phones
 
 - Reported by the owner on an Android phone: everything is blurred, at better graphics settings too. Reproduced with an emulated

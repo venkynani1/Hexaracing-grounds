@@ -7,3 +7,4 @@ export * from './collide';
 export * from './trafficModels';
 export * from './crossings';
 export * from './roadside';
+export * from './walkers';

@@ -32,7 +32,7 @@ import { api } from '../lib/api';
 import { drawMap, type MapDot } from './minimap';
 import { CAMERA_MODES, GameScene, type CameraMode, type Quality } from './scene';
 import { autoQuality } from './render/autoQuality';
-import { Announce, Arrow, MiniMap, Pedals, RaceClock, Speedo, drivetrain, Toast, Toasts, WrongSide } from './hud/Hud';
+import { Announce, Arrow, MiniMap, Pedals, RaceClock, Speedo, drivetrain, Toast, Toasts, WrongSide, Accident } from './hud/Hud';
 import './hud/hud.css';
 
 export type WorldFeed = Snapshot | MapMessage;
@@ -87,6 +87,7 @@ interface Hud {
   stDist: number;
   stAngle: number;
   held: boolean;
+  accident: boolean;
   /** real road (OSM name) and area (OSM place) at the car */
   road: string;
   area: string;
@@ -322,7 +323,7 @@ export default function RacerView(props: RacerViewProps) {
               if (!best || d < best.d) best = { name: st.name, d, a: Math.atan2(st.x - pose.x, st.z - pose.z) - pose.heading };
             }
             const g = propsRef.current.squad?.gate;
-            return { stName: best?.name ?? '', stDist: best?.d ?? 0, stAngle: best?.a ?? 0, held: !!lastMe?.hd, bayDist: g ? Math.hypot(g.parking.x - pose.x, g.parking.z - pose.z) : 0 };
+            return { stName: best?.name ?? '', stDist: best?.d ?? 0, stAngle: best?.a ?? 0, held: !!lastMe?.hd, accident: !!lastMe?.ac, bayDist: g ? Math.hypot(g.parking.x - pose.x, g.parking.z - pose.z) : 0 };
           })(),
         });
       }
@@ -443,8 +444,9 @@ export default function RacerView(props: RacerViewProps) {
           </button>
         </div>
       )}
-      {hud?.held && !props.squad?.pit && !safe?.active && <div className="rh-center-banner">Roadside recovery — tank empty. +15% fuel in a few seconds (50 credits).</div>}
+      {hud?.held && !hud.accident && !props.squad?.pit && !safe?.active && <div className="rh-center-banner">Roadside recovery — tank empty. +15% fuel in a few seconds (50 credits).</div>}
       {hud?.ghost && <div className="rh-center-banner">Ghosted for repeated ramming — non-collidable for 5 s, clean-driving penalty logged</div>}
+      <Accident show={!!hud?.accident} penalty="You lose 10 driving points." />
       <WrongSide left={hud?.wrong ?? null} penalty="No clean-driving points at the next checkpoint" />
       {hud?.canReset && (
         <button className="btn primary rh-reset" onClick={() => props.send({ t: 'reset' })} data-testid="btn-reset">

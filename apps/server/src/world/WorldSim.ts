@@ -27,6 +27,8 @@ import {
   resolveStatic,
   Roadside,
   WrongSideTimer,
+  ACCIDENT,
+  Walkers,
   resolveTraffic,
   type TrafficBody,
   stepVehicle,
@@ -65,6 +67,8 @@ export const RAMMING = {
 } as const;
 export const STUCK = { speed: 1, offerMs: 3_000, autoMs: 6_000 } as const;
 
+export type HoldReason = 'pit' | 'recovery' | 'safe' | 'accident';
+
 export interface SimCar {
   tune?: Tune;
   /** the Engineer's workshop settings */
@@ -96,7 +100,9 @@ export interface SimCar {
   /** Active buffs: kind → simMs expiry. Effects are applied in the shared model (client predicts them too). */
   buffs: Map<BuffKind, number>;
   /** Held by the server (pit bay / queue, roadside recovery): no driving; inputs are still acknowledged. */
-  held: { x: number; z: number; heading: number; reason: 'pit' | 'recovery' | 'safe'; until?: number } | null;
+  held: { x: number; z: number; heading: number; reason: HoldReason; until?: number } | null;
+  /** simMs until which driving into a person does not count again */
+  accidentFreeUntil: number;
   /** Server-driven movement along a real-road path (disclosed escort, Welcome Convoy). */
   auto: { kind: 'escort' | 'convoy'; path: { x: number; z: number; d: number }[]; s: number; speed: number; startAtSimMs: number } | null;
   /** How the car reached the gate (null = not yet). */
@@ -121,8 +127,8 @@ export interface Penalty {
   teamId: string;
   victimTeamId: string;
   tick: number;
-  /** wrong_side has no victim (empty id) */
-  reason: 'ramming' | 'wrong_side';
+  /** wrong_side and accident have no victim squad (empty id) */
+  reason: 'ramming' | 'wrong_side' | 'accident';
 }
 
 export interface Contact {
@@ -160,6 +166,8 @@ export class WorldSim {
   private barriers: Building[] = [];
   /** Dividers, poles, shelters and the railing (real maps only). */
   readonly roadside: Roadside | null = null;
+  /** People on the footpaths and crossings (real maps only). */
+  readonly walkers: Walkers | null = null;
   readonly traffic: TrafficSystem;
   readonly cars = new Map<string, SimCar>();
   tick = 0;
@@ -183,6 +191,7 @@ export class WorldSim {
       const pb = new ProceduralBuildings(this.net, opts.seed, ex, 20_000);
       this.procedural = pb;
       this.roadside = new Roadside(this.map, opts.seed, ex);
+      this.walkers = new Walkers(this.net, this.map.areas, opts.seed);
       this.buildings = [];
       this.buildingsNear = (x, z) => (this.barriers.length ? [...pb.near(x, z, 40), ...this.barriers] : pb.near(x, z, 40));
     }
@@ -248,6 +257,7 @@ export class WorldSim {
         ghostUntil: c.ghostUntil,
         freeReset: c.freeReset,
         wrongSide: new WrongSideTimer(),
+        accidentFreeUntil: 0,
         stuckMs: 0,
         inputBudget: INPUT_BUDGET_MAX,
         buffs: new Map(c.buffs),
@@ -352,6 +362,7 @@ export class WorldSim {
         ghostUntil: 0,
         freeReset: false,
         wrongSide: new WrongSideTimer(),
+        accidentFreeUntil: 0,
         stuckMs: 0,
         inputBudget: INPUT_BUDGET_MAX,
         buffs: new Map(),
@@ -420,7 +431,7 @@ export class WorldSim {
     };
   }
 
-  hold(teamId: string, at: { x: number; z: number; heading: number }, reason: 'pit' | 'recovery' | 'safe', until?: number) {
+  hold(teamId: string, at: { x: number; z: number; heading: number }, reason: HoldReason, until?: number) {
     const car = this.cars.get(teamId);
     if (!car) return;
     car.held = { ...at, reason, until };
@@ -537,8 +548,8 @@ export class WorldSim {
         car.ticksSinceInput = 0;
         car.state = { ...car.state, x: car.held.x, z: car.held.z, heading: car.held.heading, vx: 0, vz: 0, yaw: 0 };
         car.braking = false;
-        if (car.held.reason === 'safe' && car.held.until !== undefined && this.simMs >= car.held.until) {
-          car.held = null; // Driver safe-hold expires on its own (bounded)
+        if ((car.held.reason === 'safe' || car.held.reason === 'accident') && car.held.until !== undefined && this.simMs >= car.held.until) {
+          car.held = null; // the Racer's safe-hold and the stop after an accident end on their own (bounded)
           continue;
         }
         if (car.held.reason === 'recovery' && car.held.until !== undefined && this.simMs >= car.held.until) {
@@ -628,10 +639,11 @@ export class WorldSim {
     if (this.released && input.throttle > 0.5 && v < STUCK.speed) car.stuckMs += SIM_DT_MS;
     else if (v >= STUCK.speed) car.stuckMs = 0;
     if (car.stuckMs >= STUCK.autoMs) this.resetCar(car.teamId, 'auto');
-    if (this.released && car.wrongSide.step(onWrongSide(this.net, s), SIM_DT_MS)) {
-      const p: Penalty = { teamId: car.teamId, victimTeamId: '', tick: this.tick, reason: 'wrong_side' };
-      this.penalties.push(p);
-      this.onPenalty?.(p);
+    if (this.released && car.wrongSide.step(onWrongSide(this.net, s), SIM_DT_MS)) this.penalise(car, 'wrong_side');
+    if (this.released && this.walkers && this.simMs >= car.accidentFreeUntil && !this.isGhost(car) && this.walkers.struck(s, this.simMs)) {
+      this.penalise(car, 'accident');
+      car.accidentFreeUntil = this.simMs + ACCIDENT.stopMs + ACCIDENT.safeMs;
+      this.hold(car.teamId, { x: s.x, z: s.z, heading: s.heading }, 'accident', this.simMs + ACCIDENT.stopMs);
     }
     this.checkCheckpoint(car);
     // Fuel exhaustion → disclosed roadside recovery (never elimination).
@@ -644,6 +656,12 @@ export class WorldSim {
       const st = this.stationAt(car.state.x, car.state.z);
       if (st) this.pitArrivals.push({ teamId: car.teamId, stationId: st.id });
     }
+  }
+
+  private penalise(car: SimCar, reason: 'wrong_side' | 'accident') {
+    const p: Penalty = { teamId: car.teamId, victimTeamId: '', tick: this.tick, reason };
+    this.penalties.push(p);
+    this.onPenalty?.(p);
   }
 
   /** Checkpoints must be passed in order (gate radius 25 m). Passes are queued for persistence. */

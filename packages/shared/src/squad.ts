@@ -44,7 +44,7 @@ export const SQUAD_RUBRIC = {
   /** Per service window, first completed stop: FUEL_MANAGEMENT 25 (correct diagnosis) or 10; CAPTAIN_STRATEGY 25 if the
    *  confirmed plan covers the diagnosed system AND the Deceiver flagged the false report. */
   pit: { fuel: 25, fuelWrong: 10, strategy: 25 },
-  /** Per checkpoint (10 per course): reached under own power 15, clean (no ramming or wrong-side penalty since the previous one) 10.
+  /** Per checkpoint (10 per course): reached under own power 15, clean (no ramming, wrong-side or accident penalty since the previous one) 10.
    *  Checkpoints passed during the disclosed escort score 0. */
   driving: { reach: 15, clean: 10 },
   /** Hexaware Gate 50:00–55:00: four tasks × 25. Access code by attempt 25/15/5. */
