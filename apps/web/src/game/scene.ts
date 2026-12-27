@@ -62,6 +62,7 @@ import { FilmCrew } from './render/cinema';
 import { Replay, type Frame, type Rival } from './render/replay';
 import { People } from './render/street/people';
 import { ResolutionGovernor } from './render/resolution';
+import { isSoftware } from './render/autoQuality';
 import { CELL, WorldBuilder, Y, type CellContent } from './render/world';
 
 export type { CarPose } from './render/vehicles';
@@ -174,7 +175,7 @@ export class GameScene {
     this.net = net;
     this.quality = quality;
     this.engine = new Engine(canvas, false, { stencil: true, preserveDrawingBuffer: false, powerPreference: 'high-performance', antialias: false }, false);
-    this.resolution = new ResolutionGovernor(quality);
+    this.resolution = new ResolutionGovernor(quality, isSoftware(this.engine.getGlInfo().renderer));
     this.applyScale();
     const scene = (this.scene = new Scene(this.engine));
     scene.skipPointerMovePicking = true;

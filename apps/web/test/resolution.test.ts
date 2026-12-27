@@ -28,6 +28,16 @@ describe('drawn resolution', () => {
     expect(drawn(g, MONITOR)).toBeCloseTo(1080, 5);
     expect(drawn(g, { short: 360, dpr: 2 })).toBeCloseTo(720, 5);
   });
+  it('gives up sharpness on low only where there is no graphics chip', () => {
+    const least = (q: Quality, software: boolean) => {
+      const g = new ResolutionGovernor(q, software);
+      run(g, 60, 80);
+      return drawn(g, PHONE);
+    };
+    expect(least('low', true)).toBeCloseTo(200, 5);
+    expect(least('low', false)).toBeCloseTo(400, 5);
+    expect(least('high', true)).toBeCloseTo(640, 5);
+  });
   it('is not lowered by loading or by single pauses while streets stream in', () => {
     const g = new ResolutionGovernor('high');
     const before = drawn(g, PHONE);

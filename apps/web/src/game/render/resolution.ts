@@ -43,7 +43,11 @@ export class ResolutionGovernor {
   /** Already at the floor and still slow: the caller should give up effects, not more pixels. */
   strained = false;
 
-  constructor(private quality: Quality) {}
+  /** `software`: the browser has no graphics chip to use and draws on the processor. */
+  constructor(
+    private quality: Quality,
+    private readonly software = false,
+  ) {}
 
   setQuality(q: Quality) {
     this.quality = q;
@@ -64,7 +68,10 @@ export class ResolutionGovernor {
 
   /** CSS pixels per drawn pixel, as the engine wants it. Never finer than the screen itself. */
   scale({ short, dpr }: ScreenSize) {
-    const { best, floor } = SHARPNESS[this.quality];
+    // Without a graphics chip every pixel takes time from the game itself: on low, let it keep running, blurred.
+    const share = this.software && this.quality === 'low' ? 0.5 : 1;
+    const best = SHARPNESS[this.quality].best * share;
+    const floor = SHARPNESS[this.quality].floor * share;
     const panel = short * dpr;
     const top = Math.min(best, panel);
     const low = Math.min(floor, panel);
