@@ -111,9 +111,11 @@ export class RouteSigns {
     face.parent = root;
     face.position.set(0, lift + H / 2, -0.03);
     face.material = mat;
-    const back = MeshBuilder.CreateBox(`rs-back-${i}`, { width: W + 0.1, height: H + 0.1, depth: 0.05 }, scene);
+    // Seen from behind only. As a full box its front lay 15 mm behind the face, and showed through it from afar.
+    const back = MeshBuilder.CreatePlane(`rs-back-${i}`, { width: W + 0.1, height: H + 0.1 }, scene);
     back.parent = root;
-    back.position.set(0, lift + H / 2, 0.01);
+    back.rotation.y = Math.PI;
+    back.position.set(0, lift + H / 2, 0.02);
     back.material = this.backMat;
     for (const px of [-W / 2 + 0.4, W / 2 - 0.4]) {
       const post = MeshBuilder.CreateCylinder(`rs-post-${i}`, { height: lift + H, diameter: 0.12, tessellation: 6 }, scene);

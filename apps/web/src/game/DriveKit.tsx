@@ -9,6 +9,7 @@ import {
   type RoadNetwork,
   type VehicleInput,
 } from '@redline/shared';
+import { dropsImage } from './hud/drops';
 import { DriveAudio, type DriveSound } from './audio/DriveAudio';
 
 // Optional driver aids modify only the driver's inputs, never server state or checkpoints.
@@ -100,7 +101,7 @@ export function DriveKit({
   }, [health]);
   return (
     <>
-      <div ref={layer} className={'windshield ' + (rain && glass ? 'wet ' : '') + (wipe ? 'wiping' : '')}>
+      <div ref={layer} className={'windshield ' + (rain && glass ? 'wet ' : '') + (wipe ? 'wiping' : '')} style={rain && glass ? { backgroundImage: dropsImage() } : undefined}>
         {rain && glass && wipe && <i />}
       </div>
       <details className="drive-kit">

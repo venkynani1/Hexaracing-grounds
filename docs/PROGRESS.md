@@ -2,6 +2,25 @@
 
 Update this at the end of every session: what runs, what's tested, what's next, open risks.
 
+## 2026-12-27 — Lighting and rain (sections 6 and 7 of the owner's realism list)
+
+- `apps/web/src/game/render/daylight.ts`: sun, moon, sky light, haze and camera exposure as one smooth function of the time and
+  the weather. The sun sinks and turns orange, shadows get longer, then a weak moon takes over. The event still goes from day to
+  night between minutes 25 and 49.
+- `sky.ts`: sunset colours, a night sky with stars and city glow (it was pure black), and a moving overcast in rain.
+- `nightLight.ts`: street lamps and open shops are painted into one small picture around the car, read once per pixel by every
+  surface. Roads, walls, cars and people are lit by all lamps at once. The own headlamps are computed in the same place; the real
+  spot light is gone, and with it the shader rebuild it caused when it came on at dusk. Road paint and boards throw headlamp light
+  back. Wet roads and car roofs mirror the lamps.
+- `rain.ts`: drops and splashes in one draw call, moved on the graphics chip. Wind and strength change slowly and are the same
+  for everyone. Rain starts and stops over a few seconds; the road dries in half a minute.
+- Also: rings in puddles, spray behind traffic and the own car (the own car's spray existed but was never switched on), better
+  drops on the windscreen, a dark cabin at night. The black patches on place-name boards from a distance are fixed.
+- Visual only: grip, scoring and what the server sends are unchanged.
+- Speed, software renderer, before and after (ms per frame): high day 155/157, high night 162/168, high rain 169/176, medium rain
+  at night 144/154, low day 47/46, low night 49/55, low rain at night 50/58. NOT measured on a phone yet.
+- Not done: headlamps and lamps throw no shadows, lamps do not light the air, building glass still mirrors only the sky.
+
 ## 2026-12-27 — Accident penalty for hitting people
 
 - Asked by the owner: a penalty when the car hits people crossing, kept simple. One rule: hit a person and the car stops for 2 s,

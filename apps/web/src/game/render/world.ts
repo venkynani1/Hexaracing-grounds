@@ -83,11 +83,9 @@ export class WorldBuilder {
   private readonly twinLampTpl: Mesh[];
   private readonly gritMat: PBRMaterial;
   private readonly contactMat: StandardMaterial;
-  private pools!: StandardMaterial;
   private bulb!: StandardMaterial;
   lighting(d:number){
     this.bulb.emissiveColor.set(.68+d*2,.74+d*1.7,.76+d*1.1);
-    this.pools.alpha=.34*d*d;
     this.street.lighting(d);
   }
 
@@ -225,14 +223,14 @@ export class WorldBuilder {
    */
   private makeLamps(): [Mesh[], Mesh[]] {
     const single = this.makeLamp();
-    const twin = single.map((m, i) => {
+    const twin = single.map((m) => {
       const half = m.clone(`${m.name}-a`, null, true, false)!;
       const other = m.clone(`${m.name}-b`, null, true, false)!;
       half.makeGeometryUnique();
       other.makeGeometryUnique();
       other.bakeTransformIntoVertices(Matrix.RotationY(Math.PI));
       const both = Mesh.MergeMeshes([half, other], true, true)!;
-      if (i < 2) both.bakeTransformIntoVertices(Matrix.Scaling(1, 1.22, 1));
+      both.bakeTransformIntoVertices(Matrix.Scaling(1, 1.22, 1));
       both.name = `${m.name}-twin`;
       both.material = m.material;
       both.setEnabled(false);
@@ -267,17 +265,7 @@ export class WorldBuilder {
     lens.material = lm;
     lens.setEnabled(false);
     this.bulb=lm;
-    const spot=MeshBuilder.CreateGround('street-light',{width:13,height:24},scene);
-    spot.bakeTransformIntoVertices(Matrix.Translation(0,.038,4));
-    const glow=new DynamicTexture('street-glow',{width:128,height:128},scene,false);
-    const pen=glow.getContext() as unknown as CanvasRenderingContext2D;
-    const grad=pen.createRadialGradient(64,64,1,64,64,64);
-    grad.addColorStop(0,'rgba(255,222,155,.84)');grad.addColorStop(.55,'rgba(255,198,128,.38)');grad.addColorStop(1,'rgba(255,188,112,0)');
-    pen.fillStyle=grad;pen.fillRect(0,0,128,128);glow.update();glow.hasAlpha=true;
-    this.pools=new StandardMaterial('light-pool',scene);this.pools.disableLighting=true;
-    this.pools.emissiveTexture=glow;this.pools.opacityTexture=glow;this.pools.alpha=0;
-    this.pools.disableDepthWrite=true;this.pools.alphaMode=1;spot.material=this.pools;spot.setEnabled(false);
-    return [body,lens,spot];
+    return [body, lens];
   }
 
   /** Steel pedestrian railing: two rails and a post every bay, painted in worn municipal blue and white. */

@@ -93,6 +93,8 @@ export function setPlainSurfaces(scene: Scene, on: boolean) {
 export class WeatheringPlugin extends MaterialPluginBase {
   /** 0 dry … 1 soaked. */
   wet = 0;
+  /** Rings from falling drops, 0–1. */
+  static rings = 0;
   private readonly noise: Texture;
 
   constructor(material: PBRMaterial, private readonly wear: Wear) {
@@ -123,6 +125,7 @@ export class WeatheringPlugin extends MaterialPluginBase {
         { name: 'wearAmount', size: 4, type: 'vec4' },
         { name: 'wearDust', size: 4, type: 'vec4' },
         { name: 'wearUnder', size: 4, type: 'vec4' },
+        { name: 'wearRain', size: 4, type: 'vec4' },
       ],
     };
   }
@@ -134,6 +137,7 @@ export class WeatheringPlugin extends MaterialPluginBase {
     ubo.updateFloat4('wearAmount', w.macro ?? 0, (w.dust ?? 0) * (1 - this.wet), w.chip ?? 0, w.grime ?? 0);
     ubo.updateFloat4('wearDust', dust.r, dust.g, dust.b, this.wet);
     ubo.updateFloat4('wearUnder', under.r, under.g, under.b, w.puddles ? 1 : 0);
+    ubo.updateFloat4('wearRain', w.puddles ? WeatheringPlugin.rings : 0, (performance.now() / 1000) % 600, 0, 0);
     ubo.setTexture('wearSampler', this.noise);
   }
 
@@ -142,6 +146,14 @@ export class WeatheringPlugin extends MaterialPluginBase {
     return {
       CUSTOM_FRAGMENT_DEFINITIONS: `
         uniform sampler2D wearSampler;
+        vec2 rings(vec2 at, float t) {
+          // One drop per 32 cm tile, each on its own beat; the ring runs outwards and fades.
+          vec2 cell = floor(at); vec2 q = fract(at) - 0.5;
+          float n = fract(sin(dot(cell, vec2(12.9898, 78.233))) * 43758.5453);
+          float age = fract(t * 1.3 + n); q += (vec2(n, fract(n * 91.7)) - 0.5) * 0.4;
+          float r = length(q); float w = r - age * 0.45;
+          return q / max(r, 0.01) * sin(w * 60.0) * exp(-w * w * 900.0) * (1.0 - age);
+        }
         vec3 wearBig; vec3 wearMid; float wearPuddle;`,
       CUSTOM_FRAGMENT_MAIN_BEGIN: `
         #ifdef WEARPLAIN
@@ -153,6 +165,14 @@ export class WeatheringPlugin extends MaterialPluginBase {
         wearBig = texture2D(wearSampler, wearUV * 0.0137).rgb;
         wearMid = texture2D(wearSampler, wearUV * 0.171 + 0.37).rgb;
         wearPuddle = wearUnder.w * wearDust.w * smoothstep(0.52, 0.62, wearBig.g * 0.62 + wearMid.r * 0.38);
+        #endif`,
+      CUSTOM_FRAGMENT_BEFORE_LIGHTS: `
+        #ifndef WEARPLAIN
+        if (wearRain.x > 0.0 && wearPuddle > 0.1) {
+          float near = 1.0 - smoothstep(6.0, 26.0, length(vEyePosition.xyz - vPositionW));
+          vec2 r = rings(vPositionW.xz * 3.1, wearRain.y) + rings(vPositionW.zx * 4.3 + 7.7, wearRain.y * 1.13);
+          normalW = normalize(mix(normalW, vec3(0.0, 1.0, 0.0), wearPuddle * 0.8) + vec3(r.x, 0.0, r.y) * 0.16 * near * wearPuddle * wearRain.x);
+        }
         #endif`,
       CUSTOM_FRAGMENT_UPDATE_ALBEDO: `
         {

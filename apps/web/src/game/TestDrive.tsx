@@ -199,7 +199,7 @@ export default function TestDrive({ map }: { map: WorldMap }) {
       const fwd = forwardSpeed(s);
       const lat = s.vx * Math.cos(s.heading) - s.vz * Math.sin(s.heading);
       sound.current = { speed: Math.abs(fwd), throttle: inp.throttle, slip: Math.abs(lat) + (inp.handbrake && fwd > 5 ? 3 : 0), nitro: inp.nitro && s.nitro > 0, rain: rainRef.current, ...gearboxSound(s, fwd, inp.throttle), siren: sound.current.siren, car: vehicle, inside: camRef.current === 'cockpit', at: { x: pose.x, z: pose.z, heading: pose.heading }, around: sound.current.around };
-      game.setRain(rainRef.current);game.setDusk(dark.current?1:0);
+      game.setRain(rainRef.current);game.setDusk(params.has('dusk') ? Number(params.get('dusk')) : dark.current ? 1 : 0);
       game.updateMe({ x: pose.x, z: pose.z, heading: pose.heading, braking: inp.brake > 0.1, steer: inp.steer, speed: fwd, nitro: inp.nitro && s.nitro > 0, slip: Math.abs(lat) + (inp.handbrake && fwd > 5 ? 3 : 0), rpm: sound.current.rpm, gear: drivetrain(s, fwd).gear, fuel: s.fuel });
       if (Math.abs(fwd) > 0.3) previewYaw = 0;
       game.updateCamera({ ...pose, nitro: inp.nitro && s.nitro > 0 }, Math.abs(fwd), frameDt, previewYaw);
