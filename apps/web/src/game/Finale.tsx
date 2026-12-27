@@ -78,6 +78,7 @@ export default function Finale(props: {
       if (lead) game.cinematic(lead.x, lead.z, t);
       game.tickCelebration(t);
       game.scene.render();
+      game.adaptResolution();
     });
     const onResize = () => game.engine.resize();
     window.addEventListener('resize', onResize);

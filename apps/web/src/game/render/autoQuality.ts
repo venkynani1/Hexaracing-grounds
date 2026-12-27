@@ -19,9 +19,12 @@ export function detectGpu(): string {
   }
 }
 
+/** Drawn by the processor, without a graphics chip. */
+export const isSoftware = (renderer: string) => /swiftshader|llvmpipe|softpipe|software/i.test(renderer);
+
 export function autoQuality(gpu = detectGpu()): Quality {
   const g = gpu.toLowerCase();
-  if (/swiftshader|llvmpipe|softpipe|software|none|mali-[4t]\d{2}\b|adreno \(tm\) [3-5]\d{2}\b|powervr/.test(g)) return 'low';
+  if (isSoftware(g) || /none|mali-[4t]\d{2}\b|adreno \(tm\) [3-5]\d{2}\b|powervr/.test(g)) return 'low';
   if (/apple m\d|apple gpu|nvidia|radeon rx|adreno \(tm\) (7[3-9]\d|8\d\d)|mali-g7[1-9]|mali-g[7-9]\d\d|immortalis|xclipse/.test(g)) return 'high';
   return 'medium';
 }
