@@ -16,6 +16,7 @@ import {
   onWrongSide,
   ProceduralBuildings,
   WrongSideTimer,
+  ACCIDENT,
   TRAFFIC_TYPES,
   TrafficSystem,
   coursePolyline,
@@ -32,7 +33,7 @@ import { drawMap } from './minimap';
 import { CAMERA_MODES, GameScene, type Ablation, type CameraMode, type Quality } from './scene';
 import { PerfProbe } from './perf/probe';
 import { autoQuality, detectGpu } from './render/autoQuality';
-import { MiniMap, Pedals, RaceClock, Speedo, drivetrain, Toast, Toasts, Announce, WrongSide } from './hud/Hud';
+import { MiniMap, Pedals, RaceClock, Speedo, drivetrain, Toast, Toasts, Announce, WrongSide, Accident } from './hud/Hud';
 import './hud/hud.css';
 
 const STEP = 0.05;
@@ -52,7 +53,7 @@ export default function TestDrive({ map }: { map: WorldMap }) {
   // ?vehicle=phantom_x: try another car's engine and handling offline
   const vehicle = (params.get('vehicle') ?? 'vortex_gt') in VEHICLES ? ((params.get('vehicle') ?? 'vortex_gt') as VehicleCode) : 'vortex_gt';
   const [rain, setRain] = useState(params.get('rain') === '1');
-  const [hud, setHud] = useState({ speed: 0, fuel: 75, health: 100, tires: 100, nitro: 100, nitroOn: false, gear: '1', aid: '', fps: 0, t: 0, dist: 0, stats: '', wrong: null as number | null, penalties: 0 });
+  const [hud, setHud] = useState({ speed: 0, fuel: 75, health: 100, tires: 100, nitro: 100, nitroOn: false, gear: '1', aid: '', fps: 0, t: 0, dist: 0, stats: '', wrong: null as number | null, accident: false, penalties: 0 });
   const [loaded, setLoaded] = useState(false);
   const loadedRef = useRef(false);
   const gameRef = useRef<GameScene | null>(null);
@@ -99,6 +100,9 @@ export default function TestDrive({ map }: { map: WorldMap }) {
     const predictor = new Predictor(net, (x, z) => pb.near(x, z, 40), game.roadside);
     const wrongSide = new WrongSideTimer();
     let penalties = 0;
+    // Same rule as the server: stop, one penalty, then time to drive clear.
+    let heldUntil = 0;
+    let accidentFreeUntil = 0;
     predictor.released = true;
     predictor.setVehicle(vehicle);
     predictor.state = initialVehicleState(p0.x, p0.z, Math.atan2(p1.x - p0.x, p1.z - p0.z), 75);
@@ -181,13 +185,21 @@ export default function TestDrive({ map }: { map: WorldMap }) {
         traffic.step(STEP, simMs, [s]);
         predictor.hitTraffic(traffic.poses());
         if (wrongSide.step(onWrongSide(net, predictor.state!), STEP * 1000)) penalties++;
+        // The autopilot is a measuring tool and does not look out for people.
+        if (!auto && simMs >= accidentFreeUntil && game.walkers.struck(predictor.state!, simMs)) {
+          penalties++;
+          heldUntil = simMs + ACCIDENT.stopMs;
+          accidentFreeUntil = heldUntil + ACCIDENT.safeMs;
+          predictor.state = { ...predictor.state!, vx: 0, vz: 0, yaw: 0 };
+        }
+        predictor.held = simMs < heldUntil;
       }
       const pose = predictor.renderPose(acc / STEP, frameDt)!;
       const s = predictor.state!;
       const fwd = forwardSpeed(s);
       const lat = s.vx * Math.cos(s.heading) - s.vz * Math.sin(s.heading);
       sound.current = { speed: Math.abs(fwd), throttle: inp.throttle, slip: Math.abs(lat) + (inp.handbrake && fwd > 5 ? 3 : 0), nitro: inp.nitro && s.nitro > 0, rain: rainRef.current, ...gearboxSound(s, fwd, inp.throttle), siren: sound.current.siren, car: vehicle, inside: camRef.current === 'cockpit', at: { x: pose.x, z: pose.z, heading: pose.heading }, around: sound.current.around };
-      game.setRain(rainRef.current);game.setDusk(dark.current?1:0);
+      game.setRain(rainRef.current);game.setDusk(params.has('dusk') ? Number(params.get('dusk')) : dark.current ? 1 : 0);
       game.updateMe({ x: pose.x, z: pose.z, heading: pose.heading, braking: inp.brake > 0.1, steer: inp.steer, speed: fwd, nitro: inp.nitro && s.nitro > 0, slip: Math.abs(lat) + (inp.handbrake && fwd > 5 ? 3 : 0), rpm: sound.current.rpm, gear: drivetrain(s, fwd).gear, fuel: s.fuel });
       if (Math.abs(fwd) > 0.3) previewYaw = 0;
       game.updateCamera({ ...pose, nitro: inp.nitro && s.nitro > 0 }, Math.abs(fwd), frameDt, previewYaw);
@@ -195,7 +207,7 @@ export default function TestDrive({ map }: { map: WorldMap }) {
       game.updateTraffic(around);
       sound.current.around = around;
       sound.current.siren = sirenLevel(around, s.x, s.z);
-      game.updateSignals(simMs);
+      game.updateSignals(simMs + acc * 1000);
       game.scene.render();
       if (now - mapAt > 300 && mapRef.current) {
         mapAt = now;
@@ -216,6 +228,7 @@ export default function TestDrive({ map }: { map: WorldMap }) {
           fps: Math.round(game.engine.getFps()),
           t: (now - started) / 1000,
           wrong: wrongSide.warning,
+          accident: predictor.held,
           penalties,
           dist: Math.hypot(map.destination.x - s.x, map.destination.z - s.z),
           stats: st ? `draw ${st.drawCalls} · meshes ${st.activeMeshes} · tris ${Math.round(st.activeIndices / 3 / 1000)}k · cells ${st.cells} · res ×${(1 / game.renderScale).toFixed(2)}` : '',
@@ -260,7 +273,8 @@ export default function TestDrive({ map }: { map: WorldMap }) {
       <Toasts>
         <Toast tone="gold">Hexaware Gate · {(hud.dist / 1000).toFixed(1)} km</Toast>
       </Toasts>
-      <WrongSide left={hud.wrong} penalty={`Penalty ${hud.penalties}`} />
+      <Accident show={hud.accident} penalty={`Penalties: ${hud.penalties}`} />
+      <WrongSide left={hud.accident ? null : hud.wrong} penalty={`Penalties: ${hud.penalties}`} />
       {rain && <Announce id="rain" text="MONSOON — heavy rain. Grip −25%." expired={false} />}
       <Speedo speed={hud.speed} nitro={hud.nitro} fuel={hud.fuel} health={hud.health} tires={hud.tires} nitroOn={hud.nitroOn} gear={hud.gear} aid={hud.aid} />
       <Pedals input={input} />

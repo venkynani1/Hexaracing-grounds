@@ -113,11 +113,11 @@
 .drive-kit button[aria-pressed=true]{color:#60f0c1}
 .rh-replay{position:absolute;left:50%;top:18%;transform:translateX(-50%);padding:6px 14px;border-radius:6px;background:#0b0f14c7;color:#ffb13d;font-weight:700;pointer-events:none}
 .windshield{position:absolute;inset:0;pointer-events:none;overflow:hidden}
-.windshield.wet{background-image:radial-gradient(ellipse 3px 6px at 9% 35%,#30465615,#f6fbff8c 55%,transparent 80%),radial-gradient(ellipse 2px 4px at 68% 78%,#f3ffff82,transparent);background-size:85px 125px,129px 144px;animation:drips 3.5s linear infinite}
-.windshield.wet.wiping{animation:drips 3.5s linear infinite,clearGlass 1.7s ease-in-out infinite}
+.windshield.wet{background-size:420px 420px;animation:drips 26s linear infinite}
+.windshield.wet.wiping{animation:drips 26s linear infinite,clearGlass 1.7s ease-in-out infinite}
 .windshield i{position:absolute;top:100%;left:50%;width:62vw;height:5px;background:#121722;transform-origin:left center;animation:blade 1.7s ease-in-out infinite}
 @keyframes blade{0%,100%{transform:rotate(-174deg)}50%{transform:rotate(-20deg)}}
-@keyframes drips{to{background-position:0 125px,0 144px}}
+@keyframes drips{to{background-position:0 420px}}
 @keyframes clearGlass{0%,100%{opacity:.86}50%{opacity:.25}}
 @media(min-width:900px){.drive-kit{top:264px}}
 @media(max-height:500px){.drive-kit{top:150px;right:132px}.drive-kit[open]{top:55px}.rh-location{max-width:115px;font-size:9px}.rh-toasts{max-width:42vw}}

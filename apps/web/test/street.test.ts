@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { NullEngine, Scene, Texture, VertexBuffer, type Mesh } from '@babylonjs/core';
-import { busStopAt, nearestEdge, ProceduralBuildings, sheltersOn, stationExclusions } from '@redline/shared';
+import { busStopAt, nearestEdge, ProceduralBuildings, sheltersOn, stationExclusions, Walkers } from '@redline/shared';
 import { chennaiMap } from '@redline/shared/map/chennai';
 import { Geo } from '../src/game/render/geo';
 
@@ -117,11 +117,12 @@ describe('Chennai streets', () => {
   });
 
   it('keeps people off the road, and lets them step back from a car on the footpath', () => {
-    const people = new People(scene, net, map.areas, 'street-test', 60);
+    const walkers = new Walkers(net, map.areas, 'street-test');
+    const people = new People(scene, net, walkers, 60);
     let seen = 0;
     for (const s of map.starts.slice(0, 5)) {
       for (const id of net.edges.filter((e) => Math.hypot(net.nodes[e.a]!.x - s.x, net.nodes[e.a]!.z - s.z) < 600).map((e) => e.id))
-        for (const w of people.walksOn(id))
+        for (const w of walkers.walksOn(id))
           for (const d of [w.from, w.from + w.len / 2, w.from + w.len]) {
             seen++;
             expect(nearestEdge(net, w.ax + w.fx * d - w.fz * w.off, w.az + w.fz * d + w.fx * w.off, 60).clearance).toBeGreaterThan(0.3);
@@ -129,7 +130,7 @@ describe('Chennai streets', () => {
     }
     expect(seen).toBeGreaterThan(100);
     const spot = { x: 10, y: 0.12, z: 10, yaw: 0 };
-    people.update(10, 10, 10.5, 10, 0, () => [[spot]]);
+    people.update(10, 10, 10.5, 10, 0, 0, () => [[spot]]);
     const m = people.meshes[0]!.thinInstanceGetWorldMatrices()[0]!;
     expect(Math.hypot(m.m[12]! - 10.5, m.m[14]! - 10)).toBeGreaterThan(3);
   });

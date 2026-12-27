@@ -70,6 +70,8 @@ export type ClientCtx =
  * THE world. Exactly one instance exists per event (enforced below). Every connection — racer, role
  * clients, host, projector — attaches here. M2+ adds the vehicle/traffic simulation to this same object.
  */
+const PENALTY_AUDIT = { ramming: 'driving.ghost_out', wrong_side: 'driving.wrong_side', accident: 'driving.accident' } as const;
+
 export class WorldRoom {
   private static readonly live = new Map<string, WorldRoom>();
 
@@ -126,7 +128,7 @@ export class WorldRoom {
     this.sim = opts.sim;
     this.releaseAtMs = opts.releaseAtMs ?? BALANCE.releaseAtMs;
     this.sim.onPenalty = (p) =>
-      void audit(this.dbh.db, this.eventId, 'system', p.teamId, p.reason === 'ramming' ? 'driving.ghost_out' : 'driving.wrong_side', p).catch(() => {});
+      void audit(this.dbh.db, this.eventId, 'system', p.teamId, PENALTY_AUDIT[p.reason], p).catch(() => {});
     this.bootedAt = this.now();
     const t = this.now();
     this.lastStatus = this.clock.status(t);
@@ -335,7 +337,7 @@ export class WorldRoom {
         .insert(vehicleCheckpoints)
         .values(passes.map((p) => ({ teamId: p.teamId, checkpointId: p.checkpointId, tick: p.tick, elapsedMs, speed: p.speed })))
         .onConflictDoNothing();
-      // DRIVING (DESIGN §8): 15 for reaching a checkpoint under own power + 10 if no penalty (ramming, wrong side) since the last one.
+      // DRIVING (DESIGN §8): 15 for reaching a checkpoint under own power + 10 if no penalty (ramming, wrong side, accident) since the last one.
       // Checkpoints passed during the disclosed escort score 0.
       for (const p of passes) {
         if (p.escorted || !this.squad) continue;
@@ -423,6 +425,7 @@ export class WorldRoom {
       g: this.sim.isGhost(c),
       rs: this.sim.canReset(c),
       ...(c.wrongSide.warning !== null && !c.held && !c.auto ? { ws: c.wrongSide.warning } : {}),
+      ...(c.held?.reason === 'accident' ? { ac: true } : {}),
       bf: this.sim.activeBuffs(c.teamId).map((b) => [b.kind, b.remainingMs] as [typeof b.kind, number]),
       cs: c.course,
       cp: c.nextCp,

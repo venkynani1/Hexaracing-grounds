@@ -2,11 +2,11 @@
  * What belongs where on a Chennai street: the character of each area, and which side of a building faces
  * the road. Pure functions of the map, so every phone builds the same street.
  */
-import { nearestEdge, type AreaIndex, type Building, type RoadNetwork } from '@redline/shared';
+import { districtIdAt, nearestEdge, PEOPLE_DENSITY, type AreaIndex, type Building, type DistrictId, type RoadNetwork } from '@redline/shared';
 import type { ShopKind } from './atlas';
 
 export interface District {
-  id: 'old' | 'market' | 'coast' | 'residential' | 'it' | 'outskirts';
+  id: DistrictId;
   /** share of low buildings with shops at street level, and of those shops that are open */
   shops: number;
   open: number;
@@ -24,31 +24,17 @@ export interface District {
   trades: ShopKind[];
 }
 
-const base = { shops: 0.62, open: 0.7, old: 0.3, stalls: 0.4, bikes: 0.6, poles: true, people: 0.6, hoardings: 0.12, wear: 0.5 };
+const base = { shops: 0.62, open: 0.7, old: 0.3, stalls: 0.4, bikes: 0.6, poles: true, hoardings: 0.12, wear: 0.5 };
 export const DISTRICTS: Record<District['id'], District> = {
-  old: { ...base, id: 'old', shops: 0.85, open: 0.75, old: 0.7, stalls: 0.6, bikes: 0.85, people: 1, hoardings: 0.1, wear: 0.8, walls: ['#d9b36a', '#c98f6b', '#9fbfae', '#e4dcc4', '#c7a9a0', '#a9bcc9', '#d8c98f'], trades: ['general', 'cloth', 'work', 'food', 'office', 'medical'] },
-  market: { ...base, id: 'market', shops: 0.95, open: 0.85, old: 0.6, stalls: 0.9, bikes: 1, people: 1.3, hoardings: 0.2, wear: 0.7, walls: ['#d8a65a', '#c77f63', '#8fb7ad', '#e2d6b4', '#b9849a', '#8ea9c4'], trades: ['cloth', 'general', 'phone', 'food', 'general', 'cloth'] },
-  coast: { ...base, id: 'coast', shops: 0.5, open: 0.75, old: 0.4, stalls: 0.65, bikes: 0.5, people: 0.8, hoardings: 0.05, wear: 0.5, walls: ['#f0ead8', '#9cc9cf', '#f1d9a8', '#cfe0dc', '#e9b9a0', '#ffffff'], trades: ['coast', 'food', 'coast', 'general'] },
-  residential: { ...base, id: 'residential', shops: 0.5, old: 0.25, walls: ['#efe0bd', '#e7c1a4', '#bcd6bf', '#d8d2ea', '#f3efe2', '#e8d07f', '#c3dbe6'], trades: ['general', 'medical', 'food', 'cloth', 'office', 'work'] },
-  it: { ...base, id: 'it', shops: 0.55, open: 0.8, old: 0.08, stalls: 0.45, bikes: 0.75, poles: false, people: 0.7, hoardings: 0.3, wear: 0.25, walls: ['#eeeae0', '#dfe3e4', '#e9d9bd', '#c9d3d8', '#f4f2ec'], trades: ['food', 'phone', 'office', 'medical', 'food'] },
-  outskirts: { ...base, id: 'outskirts', shops: 0.4, open: 0.55, old: 0.5, stalls: 0.45, bikes: 0.4, people: 0.35, hoardings: 0.15, wear: 1, walls: ['#7fc4bd', '#f0c65e', '#dfa3ae', '#a9c99a', '#f2ecdc', '#c3b1d2'], trades: ['work', 'general', 'food', 'general'] },
+  old: { ...base, id: 'old', people: PEOPLE_DENSITY.old, shops: 0.85, open: 0.75, old: 0.7, stalls: 0.6, bikes: 0.85, hoardings: 0.1, wear: 0.8, walls: ['#d9b36a', '#c98f6b', '#9fbfae', '#e4dcc4', '#c7a9a0', '#a9bcc9', '#d8c98f'], trades: ['general', 'cloth', 'work', 'food', 'office', 'medical'] },
+  market: { ...base, id: 'market', people: PEOPLE_DENSITY.market, shops: 0.95, open: 0.85, old: 0.6, stalls: 0.9, bikes: 1, hoardings: 0.2, wear: 0.7, walls: ['#d8a65a', '#c77f63', '#8fb7ad', '#e2d6b4', '#b9849a', '#8ea9c4'], trades: ['cloth', 'general', 'phone', 'food', 'general', 'cloth'] },
+  coast: { ...base, id: 'coast', people: PEOPLE_DENSITY.coast, shops: 0.5, open: 0.75, old: 0.4, stalls: 0.65, bikes: 0.5, hoardings: 0.05, wear: 0.5, walls: ['#f0ead8', '#9cc9cf', '#f1d9a8', '#cfe0dc', '#e9b9a0', '#ffffff'], trades: ['coast', 'food', 'coast', 'general'] },
+  residential: { ...base, id: 'residential', people: PEOPLE_DENSITY.residential, shops: 0.5, old: 0.25, walls: ['#efe0bd', '#e7c1a4', '#bcd6bf', '#d8d2ea', '#f3efe2', '#e8d07f', '#c3dbe6'], trades: ['general', 'medical', 'food', 'cloth', 'office', 'work'] },
+  it: { ...base, id: 'it', people: PEOPLE_DENSITY.it, shops: 0.55, open: 0.8, old: 0.08, stalls: 0.45, bikes: 0.75, poles: false, hoardings: 0.3, wear: 0.25, walls: ['#eeeae0', '#dfe3e4', '#e9d9bd', '#c9d3d8', '#f4f2ec'], trades: ['food', 'phone', 'office', 'medical', 'food'] },
+  outskirts: { ...base, id: 'outskirts', people: PEOPLE_DENSITY.outskirts, shops: 0.4, open: 0.55, old: 0.5, stalls: 0.45, bikes: 0.4, hoardings: 0.15, wear: 1, walls: ['#7fc4bd', '#f0c65e', '#dfa3ae', '#a9c99a', '#f2ecdc', '#c3b1d2'], trades: ['work', 'general', 'food', 'general'] },
 };
 
-const NAMED: [District['id'], string][] = [
-  ['market', 'Sowcarpet|Parrys Corner|George Town|Evening Bazaar|Park Town|Periamet|T\\. ?Nagar|Theagaraya'],
-  ['old', 'Triplicane|Mylapore|Royapettah|Chintadripet|Vepery|Choolai|Pulianthope|Vallalar|Saidapet|Mandaveli|Alandur|Government Estate|Chepauk|Island'],
-  ['coast', 'Santhome|Besant|Foreshore|Mattankuppam|MRC|Kottivakkam|Palavakkam|Neelankarai|Injambakkam|Panaiyur|Akkarai|Kanathur|Muttukaadu|Lock Nagar|Mahabalipuram'],
-  ['it', 'Taramani|Perungudi|Kandanchavadi|Thoraipakkam|Karapakkam|Metukuppam|Okkiyampet|Sholinganallur|Semmancheri|Navalur|Siruseri|Guindy|Jeppiar|TNHB$'],
-  ['outskirts', 'Kelambakkam|Padur|Kazhipattur|Thazhambur|Pallikaranai|Perumbakkam|Jalladiampet|Vandalur|Medavakkam'],
-];
-const RULES = NAMED.map(([id, names]) => [id, new RegExp(names)] as const);
-
-export function districtAt(areas: AreaIndex | undefined, x: number, z: number): District {
-  const a = areas?.at(x, z);
-  if (!a) return DISTRICTS[z < 6000 ? 'outskirts' : 'residential'];
-  for (const [id, re] of RULES) if (re.test(a.name)) return DISTRICTS[id];
-  return DISTRICTS[a.kind === 'village' || a.kind === 'hamlet' ? 'outskirts' : 'residential'];
-}
+export const districtAt = (areas: AreaIndex | undefined, x: number, z: number): District => DISTRICTS[districtIdAt(areas, x, z)];
 
 export interface Frontage {
   /** middle of the street wall, and the direction it faces */

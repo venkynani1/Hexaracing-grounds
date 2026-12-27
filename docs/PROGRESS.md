@@ -2,6 +2,40 @@
 
 Update this at the end of every session: what runs, what's tested, what's next, open risks.
 
+## 2026-12-27 — Lighting and rain (sections 6 and 7 of the owner's realism list)
+
+- `apps/web/src/game/render/daylight.ts`: sun, moon, sky light, haze and camera exposure as one smooth function of the time and
+  the weather. The sun sinks and turns orange, shadows get longer, then a weak moon takes over. The event still goes from day to
+  night between minutes 25 and 49.
+- `sky.ts`: sunset colours, a night sky with stars and city glow (it was pure black), and a moving overcast in rain.
+- `nightLight.ts`: street lamps and open shops are painted into one small picture around the car, read once per pixel by every
+  surface. Roads, walls, cars and people are lit by all lamps at once. The own headlamps are computed in the same place; the real
+  spot light is gone, and with it the shader rebuild it caused when it came on at dusk. Road paint and boards throw headlamp light
+  back. Wet roads and car roofs mirror the lamps.
+- `rain.ts`: drops and splashes in one draw call, moved on the graphics chip. Wind and strength change slowly and are the same
+  for everyone. Rain starts and stops over a few seconds; the road dries in half a minute.
+- Also: rings in puddles, spray behind traffic and the own car (the own car's spray existed but was never switched on), better
+  drops on the windscreen, a dark cabin at night. The black patches on place-name boards from a distance are fixed.
+- Visual only: grip, scoring and what the server sends are unchanged.
+- Speed, software renderer, before and after (ms per frame): high day 155/157, high night 162/168, high rain 169/176, medium rain
+  at night 144/154, low day 47/46, low night 49/55, low rain at night 50/58. NOT measured on a phone yet.
+- Not done: headlamps and lamps throw no shadows, lamps do not light the air, building glass still mirrors only the sky.
+
+## 2026-12-27 — Accident penalty for hitting people
+
+- Asked by the owner: a penalty when the car hits people crossing, kept simple. One rule: hit a person and the car stops for 2 s,
+  the screen says "Accident!", and the clean-driving points (10) at the next checkpoint are lost. Nobody is shown hurt. For 3 s
+  after the stop another hit does not count, and pushing through people below 9 km/h never does.
+- People were only a picture on each player's screen. `packages/shared/src/sim/walkers.ts` now places them from the map, the seed
+  and the simulation time, so the server and every screen agree, with nothing extra on the network. Everyone within 45 m of the
+  car is drawn on every preset.
+- People step onto the road only at zebra crossings, only while that road's signal is red, and are off it again before green. A
+  driver who stops at red and keeps to the road never hits anyone (tested along all seven routes, every lane).
+- Audit log: `driving.accident`. Cost: about 4 microseconds per car per tick.
+- Not done: people do not react to a car. Routes differ in how many crossings have people (6 from Chennai Central, 0 from three
+  starts); avoiding them costs nothing, so the maximum score is the same from every start.
+- Verified: unit tests (279), timing suite, Playwright (11), typecheck, build, screenshots from the software renderer.
+
 ## 2026-12-27 — Sharp picture on phones
 
 - Reported by the owner on an Android phone: everything is blurred, at better graphics settings too. Reproduced with an emulated

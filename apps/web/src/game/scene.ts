@@ -8,14 +8,14 @@ import { ChennaiLandmarks } from './render/Chennai';
  * (wet in rain), painted kerbs, paver footpaths, medians, lane markings, zebra crossings, textured buildings,
  * LED street lights, palms, rain/tyre-smoke/nitro particles. Quality presets trade effects for frame rate.
  */
-import { setPlainSurfaces } from './render/weathering';
+import { setPlainSurfaces, WeatheringPlugin } from './render/weathering';
 import { ChaseRig } from './render/chase';
 import { RouteSigns } from './render/signs';
 import { roadsideVegForCell } from './render/roadsideVeg';
 import { Vegetation } from './slice/vegetation';
 import type { VegItem } from './slice/build';
 import {
-  SpotLight,Color3,
+  Color3,
   Color4,
   DefaultRenderingPipeline,
   DirectionalLight,
@@ -37,7 +37,7 @@ import {
   type AbstractMesh,
 } from '@babylonjs/core';
 import {
-  modelOf,TRAFFIC_TYPE_BY_CODE,feature,edgesNear,surface,ProceduralBuildings, Roadside,
+  modelOf,TRAFFIC_TYPE_BY_CODE,feature,edgesNear,surface,ProceduralBuildings, Roadside, Walkers,
   generateBuildings,
   hash32,
   signalGroup,
@@ -54,6 +54,10 @@ import { loadContainer } from './render/assets';
 import { CameraFinish } from './render/finish';
 import { Fx } from './render/fx';
 import { createSky, createWorldMaterials, type WorldMaterials } from './render/materials';
+import { daylight, shower, wind, type Daylight } from './render/daylight';
+import { FIELD, LightField, type Glow } from './render/nightLight';
+import { Rain } from './render/rain';
+import type { SkyLook } from './render/sky';
 import { TrafficRenderer, type TrafficItem } from './render/traffic';
 import { CarFleet, HeroCar, buildCarTemplate, type CarPose, type CarTemplate } from './render/vehicles';
 import { StreetBuilder } from './render/street/build';
@@ -105,9 +109,12 @@ export function teamColor(id: string): Color3 {
   return Color3.FromHSV(h * 360, 0.78, 0.8).toLinearSpace();
 }
 
-const SUN_DIR = new Vector3(-0.42, -0.78, 0.46).normalize();
-const SKY_CLEAR = { fog: new Color3(0.72, 0.76, 0.8), sun: 5.6, env: 0.8 };
-const SKY_RAIN = { fog: new Color3(0.47, 0.51, 0.56), sun: 1.2, env: 0.5 };
+const DAY = daylight(0, 0);
+/** Lamp colours: white on the main roads, the older amber elsewhere. */
+const LED = [0.92, 0.96, 1] as const;
+const SODIUM = [1, 0.7, 0.36] as const;
+/** A lamp head hangs this far in front of its pole. */
+const ARM = 2.55;
 
 export class GameScene {
   readonly engine: Engine;
@@ -116,7 +123,10 @@ export class GameScene {
   private readonly sun: DirectionalLight;
   private readonly mats: WorldMaterials;
   private readonly builder: WorldBuilder;
+  /** who can be hit; the test drive uses this same object */
+  readonly walkers: Walkers;
   private readonly people: People | null;
+  private simMs = 0;
   private readonly fx: Fx;
   private shadows: ShadowGenerator | null = null;
   private pipeline: DefaultRenderingPipeline | null = null;
@@ -179,9 +189,9 @@ export class GameScene {
     this.applyScale();
     const scene = (this.scene = new Scene(this.engine));
     scene.skipPointerMovePicking = true;
-    scene.clearColor = new Color4(SKY_CLEAR.fog.r, SKY_CLEAR.fog.g, SKY_CLEAR.fog.b, 1);
+    scene.clearColor = new Color4(...DAY.fog, 1);
     scene.fogMode = Scene.FOGMODE_EXP2;
-    scene.fogColor = SKY_CLEAR.fog.clone();
+    scene.fogColor = new Color3(...DAY.fog);
     scene.fogDensity = PRESETS[quality].fog;
     // Filmic tone mapping in-shader (no extra pass needed on low).
     const ip = scene.imageProcessingConfiguration;
@@ -190,14 +200,9 @@ export class GameScene {
     ip.exposure = 1.12;
     ip.contrast = 1.05;
 
-    const hemi = new HemisphericLight('hemi', new Vector3(0, 1, 0), scene);
-    hemi.intensity = 0.46;
-    hemi.diffuse.set(0.84, 0.91, 1);
+    const hemi = (this.hemi = new HemisphericLight('hemi', new Vector3(0, 1, 0), scene));
     hemi.groundColor = new Color3(0.35, 0.3, 0.25);
-    this.sun = new DirectionalLight('sun', SUN_DIR.clone(), scene);
-    this.sun.intensity = SKY_CLEAR.sun;
-    scene.environmentIntensity = SKY_CLEAR.env;
-    this.sun.diffuse = new Color3(1, 0.95, 0.86);
+    this.sun = new DirectionalLight('sun', new Vector3(...DAY.sun), scene);
     this.sun.autoUpdateExtends = false;
     this.sun.orthoLeft = -45;
     this.sun.orthoRight = 45;
@@ -212,9 +217,7 @@ export class GameScene {
     this.camera.fov = 0.95;
     this.camera.inputs.clear();
 
-    this.sky=createSky(scene, PRESETS[quality].envSize).dome.material as StandardMaterial;
-    this.beam=new SpotLight('headlamps',new Vector3(0,1,0),new Vector3(0,-.1,1),1.06,3,scene);
-    this.beam.range=74;this.beam.intensity=0;this.beam.setEnabled(false);this.beam.diffuse=new Color3(1,.96,.84);
+    this.sky = createSky(scene, PRESETS[quality].envSize).look;
     if (ablate.noIBL) scene.environmentTexture = null;
     this.mats = createWorldMaterials(scene);
     const windows=new DynamicTexture('night-windows',{width:512,height:512},scene,true);
@@ -256,17 +259,22 @@ export class GameScene {
     if(map.id==='chennai'&&!ablate.noBuildings)this.landmarks=new ChennaiLandmarks(scene);
     this.roadside = new Roadside(map, seed, this.exclusions);
     this.builder = new WorldBuilder(scene, net, this.roadside, this.mats, ablate.noBuildings ? null : procedural, ablate.noBuildings ? [] : fixed, seed, { barrier: null }, new StreetBuilder(scene, net, map.areas, seed, quality === 'low'));
-    this.people = ablate.noDetail ? null : new People(scene, net, map.areas, seed, PRESETS.ultra.people);
-    this.fx = new Fx(scene, PRESETS[quality].particles);
+    this.walkers = new Walkers(net, map.areas, seed);
+    this.people = ablate.noDetail ? null : new People(scene, net, this.walkers, PRESETS.ultra.people);
+    this.fx = new Fx(scene, 0);
+    this.drops = new Rain(scene, Math.round(1100 * PRESETS[quality].particles));
     this.fleet = new CarFleet(scene, null, null);
     this.traffic = new TrafficRenderer(scene);
     this.buildStations(map);
     this.buildGate(map);
     this.routeSigns = map.signs?.length && !ablate.noDetail ? new RouteSigns(scene, this.roadside.signs) : null;
+    this.lights = new LightField(scene);
     this.applyQuality();
+    this.applyLight();
+    this.lights.adopt();
     this.inst = new SceneInstrumentation(scene);
     this.ready = this.loadAssets();
-    void this.ready.then(() => scene.whenReadyAsync()).then(() => this.resolution.settle());
+    void this.ready.then(() => (this.lights.adopt(), scene.whenReadyAsync())).then(() => this.resolution.settle());
   }
 
   /* ---------------- assets ---------------- */
@@ -341,7 +349,6 @@ export class GameScene {
     // Slow even at the fewest pixels this preset accepts: give up the dearest effects instead of sharpness.
     if (this.resolution.strained) (P.bloom = false), (P.shadow = Math.min(P.shadow, 1024));
     if (this.ablate.noPost) (P.post = false), (P.bloom = false);
-    this.scene.fogDensity = P.fog * (this.rain ? 1.9 : 1);
     if (P.shadow && (!this.shadows || this.shadows.getShadowMap()!.getSize().width !== P.shadow)) {
       this.shadows?.dispose();
       const sg = new ShadowGenerator(P.shadow, this.sun);
@@ -349,7 +356,6 @@ export class GameScene {
       sg.filteringQuality = this.quality === 'medium' ? ShadowGenerator.QUALITY_LOW : ShadowGenerator.QUALITY_MEDIUM;
       sg.bias = 0.0004;
       sg.normalBias = 0.02;
-      sg.darkness = 0.15;
       sg.getShadowMap()!.refreshRate = 1;
       this.shadows = sg;
     } else if (!P.shadow && this.shadows) {
@@ -382,7 +388,7 @@ export class GameScene {
     // Last in the chain, so it is rebuilt whenever the passes before it change. High and ultra only (one full-screen pass).
     this.finish?.dispose(this.camera);
     this.finish = this.pipeline && P.bloom ? new CameraFinish(this.camera, this.engine) : null;
-    this.fx.rain.emitRate = Math.round(2600 * P.particles);
+    this.applyLight();
     this.shadowListAt = 0;
   }
 
@@ -414,6 +420,7 @@ export class GameScene {
       const k = this.pending.shift()!;
       if (!this.cells.has(k)) {
         this.cells.set(k, this.builder.buildCell(k));
+        this.cellCount++;
         if (this.veg && this.vegWanted()) (this.cellVeg.set(k, this.vegFor(k)), (this.vegDirty = true));
       }
       this.shadowListAt = 0;
@@ -593,7 +600,9 @@ export class GameScene {
   /** Finale: orbiting aerial camera around a point (convoy lead), with fireworks and confetti over the gate. */
   cinematic(cx: number, cz: number, t: number) {
     this.streamCells(cx, cz);
-    this.setDusk(.85);
+    this.setDusk(0.85);
+    this.updateLight({ x: cx, z: cz, heading: 0 }, 0.03);
+    this.lights.car.x = 1e6; // nobody's headlamps in the aerial shots
     const cut=Math.floor(t/11)%3;
     const r = [70,18,38][cut]!* (1+0.22*Math.sin(t*.3));
     const target = new Vector3(cx, 2, cz);
@@ -767,6 +776,7 @@ export class GameScene {
   }
 
   updateSignals(simMs: number) {
+    this.simMs = simMs;
     for (const c of this.cells.values()) {
       const sc = c.signals;
       if (!sc) continue;
@@ -789,29 +799,87 @@ export class GameScene {
     }
   }
 
-  private sky:StandardMaterial;
-  private beam:SpotLight;
-  private dusk=-1;
-  setDusk(level:number){
-    const d=Math.round(Math.max(0,Math.min(1,level))*100)/100;
-    if(d===this.dusk)return;
-    this.dusk=d;
-    const s=this.rain?SKY_RAIN:SKY_CLEAR;
-    this.sun.intensity=s.sun*(1-.89*d);
-    this.sun.diffuse.set(1,.91-.22*d,.78-.21*d);
-    this.scene.fogColor=Color3.Lerp(s.fog,new Color3(.075,.112,.185),d);
-    this.scene.environmentIntensity=s.env*(1-.35*d);
-    // Monsoon: an even grey overcast, with only a trace of the photographed clouds.
-    if(this.sky.emissiveTexture)this.sky.emissiveTexture.level=(this.rain?.2:1)*(1-.86*d);
-    if(this.rain)this.sky.emissiveColor.set(.36,.39,.43).scaleInPlace(1-.85*d);
-    else this.sky.emissiveColor.set(.03,.036,.058).scaleInPlace(d);
-    this.builder.lighting(d);
-    this.traffic.lighting(Math.max(d,this.rain?.35:0));
-    for(const mat of Object.values(this.mats.facades))mat.emissiveColor.set(d*d*.98,d*d*.84,d*d*.7);
-    
-    this.beam.intensity=(d*1450+(this.rain?350:0));
-    // An unlit lamp still costs every pixel of every surface.
-    this.beam.setEnabled(this.beam.intensity>0);
+  private readonly sky: SkyLook;
+  private readonly hemi: HemisphericLight;
+  private readonly lights: LightField;
+  private readonly drops: Rain;
+  private light: Daylight = DAY;
+  private dusk = 0;
+  /** What the weather looks like right now; follows `rain` over a few seconds. */
+  private wetness = 0;
+  private overcast = 0;
+  private lit = '';
+  private paintedCells = 0;
+  private cellCount = 0;
+
+  /** 0 day … 1 night. */
+  setDusk(level: number) {
+    this.dusk = Math.max(0, Math.min(1, level));
+  }
+
+  /** Clouds gather in a few seconds, the road takes a little longer to soak and much longer to dry. */
+  private weather(dt: number) {
+    const to = this.rain ? 1 : 0;
+    const step = (v: number, up: number, down: number) => (to > v ? Math.min(to, v + dt / up) : Math.max(to, v - dt / down));
+    this.overcast = step(this.overcast, 5, 9);
+    this.wetness = step(this.wetness, 7, 30);
+  }
+
+  /** Sun, sky, haze, lamps and wet surfaces for this moment. Does nothing while neither time nor weather has moved. */
+  private applyLight() {
+    const key = `${this.dusk.toFixed(3)} ${this.overcast.toFixed(2)} ${this.wetness.toFixed(2)} ${this.quality} ${this.rain}`;
+    if (key === this.lit) return;
+    this.lit = key;
+    const rain = this.overcast;
+    const l = (this.light = daylight(this.dusk, rain));
+    const night = Math.max(0, Math.min(1, (this.dusk - 0.3) / 0.45));
+    this.sun.direction.set(...l.sun);
+    this.sun.diffuse.set(...l.sunColor);
+    this.sun.intensity = l.sunPower;
+    this.hemi.intensity = l.hemi;
+    this.hemi.diffuse.set(...l.hemiColor);
+    this.scene.environmentIntensity = l.env;
+    this.scene.fogColor.set(...l.fog);
+    this.scene.clearColor.set(...l.fog, 1);
+    this.scene.fogDensity = PRESETS[this.quality].fog * l.haze;
+    this.scene.imageProcessingConfiguration.exposure = l.exposure;
+    if (this.pipeline) this.pipeline.imageProcessing.exposure = l.exposure;
+    if (this.shadows) this.shadows.darkness = l.shadowFill;
+    this.sky.set(night, rain, l);
+    this.lights.plain = this.quality === 'low';
+    this.lights.street = night;
+    this.lights.beam = Math.max(night * 13, this.lights.plain ? 0 : rain * 1.5);
+    this.builder.lighting(night);
+    this.traffic.lighting(Math.max(night, rain * 0.35), 1 - night);
+    this.traffic.wet = this.quality === 'low' ? 0 : this.wetness;
+    for (const mat of Object.values(this.mats.facades)) mat.emissiveColor.set(night * 0.98, night * 0.84, night * 0.7);
+    this.mats.setWet(this.wetness);
+    this.fx.wet = this.wetness > 0.4;
+  }
+
+  /** Every lamp and open shop near the car, for the light field. */
+  private *glows(x: number, z: number): Generator<Glow> {
+    for (const id of edgesNear(this.net, x, z, FIELD.span / 2)) {
+      const color = this.net.edges[id]!.cls <= 2 ? LED : SODIUM;
+      const f = this.roadside.furniture(id);
+      for (const p of f.lamps) yield { x: p.x + Math.sin(p.yaw) * ARM, z: p.z + Math.cos(p.yaw) * ARM, lamp: true, color };
+      for (const p of f.twins) for (const s of [-ARM, ARM]) yield { x: p.x + Math.sin(p.yaw) * s, z: p.z + Math.cos(p.yaw) * s, lamp: true, color };
+    }
+    for (const c of this.cells.values()) yield* c.street.glows;
+  }
+
+  private updateLight(p: { x: number; z: number; heading: number }, dt: number) {
+    this.weather(dt);
+    this.applyLight();
+    const f = this.lights;
+    f.car = { x: p.x + Math.sin(p.heading) * 2, z: p.z + Math.cos(p.heading) * 2, fx: Math.sin(p.heading), fz: Math.cos(p.heading) };
+    if (f.street > 0 && (!f.covers(p.x, p.z) || this.paintedCells !== this.cellCount)) {
+      this.paintedCells = this.cellCount;
+      f.paint(p.x, p.z, this.glows(p.x, p.z));
+    }
+    const falling = this.ablate.noFx ? 0 : this.overcast * shower(this.simMs);
+    WeatheringPlugin.rings = falling;
+    this.drops.update(dt, this.camera.position, falling, wind(this.simMs), 1 - f.street, f.car, f.beam / 13);
   }
   private patches=new Map<number,Mesh>();
   private lastRoad=0;
@@ -837,22 +905,17 @@ export class GameScene {
     const m = this.camera.getWorldMatrix().m;
     this.people.look = { x: m[8]!, z: m[10]! };
     const near = () => [...this.cells].filter(([k]) => cellDist(k, ...(cellOf(x, z).split(',').map(Number) as [number, number])) <= 2).map(([, c]) => c.street.spots);
-    this.people.update(eye.x, eye.z, x, z, performance.now() / 1000, near, PRESETS[this.quality].people);
+    this.people.update(eye.x, eye.z, x, z, this.simMs, performance.now() / 1000, near, PRESETS[this.quality].people);
   }
   setRain(rain: boolean) {
+    // Joining in the middle of a shower: it is already wet.
+    if (!this.weatherKnown) this.overcast = this.wetness = rain ? 1 : 0;
+    this.weatherKnown = true;
     if (rain === this.rain) return;
     this.rain = rain;
-    this.dusk=-1;
-    const s = rain ? SKY_RAIN : SKY_CLEAR;
-    this.scene.fogColor = s.fog.clone();
-    this.scene.clearColor = new Color4(s.fog.r, s.fog.g, s.fog.b, 1);
-    this.sun.intensity = s.sun;
-    this.scene.environmentIntensity = s.env;
-    this.scene.fogDensity = PRESETS[this.quality].fog * (rain ? 1.9 : 1);
-    this.mats.setWet(rain);
     this.veg?.setWet(rain);
-    if (this.shadows) this.shadows.darkness = rain ? 0.6 : 0.15;
   }
+  private weatherKnown = false;
 
   setCameraMode(m: CameraMode) {
     this.camMode = m;
@@ -896,7 +959,8 @@ export class GameScene {
   private moveSun(x: number, z: number) {
     this.shadowAt.x = x;
     this.shadowAt.z = z;
-    this.sun.position.set(x - SUN_DIR.x * 120, -SUN_DIR.y * 120, z - SUN_DIR.z * 120);
+    const [sx, sy, sz] = this.light.sun;
+    this.sun.position.set(x - sx * 120, -sy * 120, z - sz * 120);
   }
 
   updateCamera(p: CarPose, speed: number, dt: number, previewYaw = 0) {
@@ -910,17 +974,16 @@ export class GameScene {
       this.cockpit.tick(this.quality === 'low' ? 5 : 2);
     }
     this.cockpit?.show(inside);
+    this.lights.inside = inside;
     let roll = 0;
     let lens = 0;
     this.roadDetails(p.x,p.z);
     this.updatePeople(p.x, p.z);
-    this.beam.position.set(p.x+Math.sin(p.heading)*2.4,1.02,p.z+Math.cos(p.heading)*2.4);
-    this.beam.direction.set(Math.sin(p.heading),-.095,Math.cos(p.heading));
     this.camera.minZ = inside ? 0.08 : ON_CAR.has(mode) ? 0.3 : 0.5;
     this.streamCells(p.x, p.z);
     this.moveSun(p.x, p.z);
     this.refreshShadowCasters(performance.now());
-    this.fx.setRain(this.rain && !this.ablate.noFx, new Vector3(p.x, 0, p.z));
+    this.updateLight(p, dt);
     // Smoothed yaw so the camera swings, not snaps, through corners.
     const tall = this.engine.getAspectRatio(this.camera) < 1;
     const far = mode === 'far';

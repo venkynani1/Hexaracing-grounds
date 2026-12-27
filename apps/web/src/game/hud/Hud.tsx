@@ -89,6 +89,18 @@ export function WrongSide({ left, penalty }: { left: number | null; penalty: str
     </div>
   );
 }
+
+/** Shown while the car stands still after driving into a person. */
+export function Accident({ show, penalty }: { show: boolean; penalty: string }) {
+  if (!show) return null;
+  return (
+    <div className="rh-wrong hit" role="alert" data-testid="accident">
+      <b>Accident!</b>
+      <span>You hit a person. {penalty}</span>
+    </div>
+  );
+}
+
 export function Toasts({ children }: { children: ReactNode }) {
   return <div className="rh-toasts">{children}</div>;
 }

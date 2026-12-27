@@ -1,7 +1,6 @@
 /** PBR materials, sky dome and image-based lighting. Visual only. */
 import {
   Color3,
-  Constants,
   DynamicTexture,
   HDRCubeTexture,
   Mesh,
@@ -13,7 +12,8 @@ import {
   type Scene,
 } from '@babylonjs/core';
 import { ASSET_BASE, tiled } from './assets';
-import { weather, type WeatheringPlugin } from './weathering';
+import { SkyLook } from './sky';
+import { noiseTexture, weather, type WeatheringPlugin } from './weathering';
 
 export interface WorldMaterials {
   asphalt: PBRMaterial;
@@ -30,7 +30,8 @@ export interface WorldMaterials {
   darkMetal: PBRMaterial;
   palmTrunk: PBRMaterial;
   palmLeaf: PBRMaterial;
-  setWet(wet: boolean): void;
+  /** 0 dry … 1 soaked. */
+  setWet(wet: number): void;
   /** Low preset: ground surfaces keep their photo colour but drop the relief and gloss maps, their dearest part. */
   setSimple(on: boolean): void;
   /** Every surface that gets wet; other builders add theirs. */
@@ -192,11 +193,11 @@ export function createWorldMaterials(scene: Scene): WorldMaterials {
     darkMetal,
     palmTrunk,
     palmLeaf,
-    setWet(wet: boolean) {
-      for (const p of wetSurfaces) p.wet = wet ? 1 : 0;
+    setWet(wet) {
+      for (const p of wetSurfaces) p.wet = wet;
       // A film of water fills the fine texture of the asphalt: flatter normals, stronger mirror of the sky.
-      asphalt.environmentIntensity = wet ? 2.6 : 1;
-      if (asphalt.bumpTexture) asphalt.bumpTexture.level = wet ? 0.3 : 1;
+      asphalt.environmentIntensity = 1 + 1.6 * wet;
+      if (asphalt.bumpTexture) asphalt.bumpTexture.level = 1 - 0.7 * wet;
     },
     setSimple(on) {
       for (const [m, bump, gloss] of relief) (m.bumpTexture = on ? null : bump), (m.metallicTexture = on ? null : gloss);
@@ -206,7 +207,7 @@ export function createWorldMaterials(scene: Scene): WorldMaterials {
 }
 
 /** Sky dome (tonemapped equirect photo of a real sky, CC0) + HDR image-based lighting from the same capture. */
-export function createSky(scene: Scene, lowEnd: boolean): { dome: Mesh; env: HDRCubeTexture | null } {
+export function createSky(scene: Scene, lowEnd: boolean): { dome: Mesh; env: HDRCubeTexture | null; look: SkyLook } {
   let env: HDRCubeTexture | null = null;
   try {
     env = new HDRCubeTexture(`${ASSET_BASE}/env/sky_1k.hdr`, scene, lowEnd ? 64 : 128, false, true, false, true);
@@ -234,6 +235,5 @@ export function createSky(scene: Scene, lowEnd: boolean): { dome: Mesh; env: HDR
   dome.isPickable = false;
   dome.applyFog = false;
   mat.disableDepthWrite = true;
-  void Constants;
-  return { dome, env };
+  return { dome, env, look: new SkyLook(mat, noiseTexture(scene)) };
 }

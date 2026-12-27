@@ -13,7 +13,8 @@ what was built, what was measured, and what is NOT done. Asset licences: `docs/A
 | Roadside | Buildings = the server's collision boxes, dressed with CC0 facades (glass towers, offices, apartments) or an original painted-plaster Chennai low-rise facade with pastel tints and rooftop water tanks. Original LED street lights (both sides on trunk roads, median side on divided roads), coconut palms on verges (crowns never overhang a carriageway), speed-limit signs, signal heads on poles, fuel stations (forecourt/canopy sized to the space beside the road, pumps, FUEL pylon — generic, no brands). |
 | Traffic | Same footprints as the shared traffic sim. Cars = licensed car (LOD3) in 8 baked colours; original procedural bus, truck, motorcycle + rider. Distance-culled. |
 | Lighting | HDR image-based lighting (CC0 pure-sky HDRI), sun DirectionalLight with a shadow map that follows your car (1024 medium, 2048 high, PCF), contact shadows under every car, ACES tone mapping, haze (exp² fog), sky dome tonemapped from the same HDRI, FXAA (medium+), bloom (high+), vignette. |
-| Weather / FX | Rain streaks, darker sky + heavier haze, wet asphalt (darker, roughness 0.92 → 0.18 so sky reflects), wet pavers; tyre smoke from lateral slip / handbrake; nitro flame at the exhaust; FOV kick on nitro. |
+| Day and night | Moving sun with sunset colours, moon, stars, street lamps, shops and headlamps that light every surface (`daylight.ts`, `sky.ts`, `nightLight.ts`). |
+| Weather / FX | Wind-blown rain with splashes and puddle rings, spray, windscreen drops, overcast sky + heavier haze, wet asphalt (darker, roughness 0.92 → 0.18 so sky reflects), wet pavers; tyre smoke from lateral slip / handbrake; nitro flame at the exhaust; FOV kick on nitro. |
 | Camera | Chase camera with smoothed yaw, speed-dependent distance/height/FOV, subtle high-speed shake; portrait phones use a horizontal-fixed FOV and a lower aim. Hood and top cameras kept. |
 | HUD | Compact clock pill, arc speedometer with nitro ring + fuel/HP/tyre bars, round minimap with route, small toasts (checkpoint, waypoint, clue, fuel, pit, gate), announcements pop large for 3 s then minimise to a chip, glass touch pads (steer bottom-left; brake/gas/NOS/drift bottom-right). |
 | Engineer | One question at a time, line-numbered highlighted code (no ligatures), A/B/C/D options or exact-output input, progress dots (✓ / ✕ / current), server-confirmed result ("Correct! +X" / "Not quite — N attempts left"), auto-advance after a final result, Prev/Next. The console takes the screen during a coding round; lobby details fold away. |
@@ -48,8 +49,8 @@ Acceptance target: medium ≥ 30 FPS avg on the event's reference mid-range phon
 - Ground is a single tiled CC0 grass/soil texture; no terrain, no drainage, no trees other than palms.
 - Street lights, palms, signs and tanks have no collision (thin props); buildings, barriers, traffic and cars do.
 - Auto-rickshaws are not present: the shared traffic sim has no auto-rickshaw footprint, and adding one would change the server simulation. Buses/trucks/bikes are original low-poly procedural models, not photo-real.
-- The car is a single licensed concept sports car for every squad (colour differs). No car choice visuals yet; headlights are emissive (no projected light beams), no night lighting.
-- Rain has no puddles/splash or windscreen drops; tyre smoke and nitro are simple particles.
+- The car is a single licensed concept sports car for every squad (colour differs). No car choice visuals yet; night lighting: see `nightLight.ts`.
+- Tyre smoke and nitro are simple particles.
 - Shadows only cover ~90 m around your car; distant buildings are unshadowed.
 - Fog/haze and colour grading are tuned by eye on screenshots, not against reference photography.
 - The finale/projector camera uses the same world; it looks plainer from the air (flat roofs, open plots).

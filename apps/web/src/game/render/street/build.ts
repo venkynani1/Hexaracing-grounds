@@ -4,6 +4,7 @@
  * is solid, and nothing solid is added or moved), in three merged meshes per cell plus the parked
  * two-wheelers (instanced).
  */
+import type { Glow } from '../nightLight';
 import { Color3, Matrix, PBRMaterial, Vector3, type Mesh, type Scene } from '@babylonjs/core';
 import { createRng, nearestEdge, type AreaIndex, type Building, type RoadNetwork, sheltersOn } from '@redline/shared';
 import { Geo } from '../geo';
@@ -49,6 +50,8 @@ export interface StreetCell {
   /** small parts and road-surface marks, only near the camera */
   near: Mesh[];
   spots: Spot[];
+  /** open shops, which light the pavement after dark */
+  glows: Glow[];
 }
 
 export class StreetBuilder {
@@ -106,12 +109,13 @@ export class StreetBuilder {
     const decal = new Kit(new Geo());
     const spots: Spot[] = [];
     const parked: Parked[] = [];
+    const glows: Glow[] = [];
     for (const b of buildings) {
       if (b.tone < 0) continue; // landmarks bring their own details
       const front = block(b.x, b.z);
       this.roof(front, b);
       const f = frontageOf(this.net, b);
-      if (f) this.frontage(front, small, paving, b, f, spots, parked);
+      if (f) this.frontage(front, small, paving, b, f, spots, parked, glows);
     }
     for (const id of edges) {
       const [a, b] = [this.net.nodes[this.net.edges[id]!.a]!, this.net.nodes[this.net.edges[id]!.b]!];
@@ -146,7 +150,7 @@ export class StreetBuilder {
       const [bx, bz] = k.split(',').map((q) => (Number(q) + 0.5) * BLOCK) as [number, number];
       fronts.push({ mesh, x: bx, z: bz });
     }
-    return { fronts, near, spots };
+    return { fronts, near, spots, glows };
   }
 
   /* ---------------- buildings ---------------- */
@@ -166,7 +170,7 @@ export class StreetBuilder {
     if (!low) for (let i = 0; i < 2; i++) k.box((rng.next() - 0.5) * (w - 6), 0, (rng.next() - 0.5) * (d - 6), 2.4, 1.5, 1.7, STEEL);
   }
 
-  private frontage(k: Kit, s: Kit, paving: Geo, b: Building, f: Frontage, spots: Spot[], parked: Parked[]) {
+  private frontage(k: Kit, s: Kit, paving: Geo, b: Building, f: Frontage, spots: Spot[], parked: Parked[], glows: Glow[]) {
     const D = districtAt(this.areas, f.x, f.z);
     const rng = createRng(this.seed, `front:${Math.round(b.x)}:${Math.round(b.z)}`);
     const W = f.width;
@@ -188,6 +192,11 @@ export class StreetBuilder {
       for (let i = 1; i <= floors; i++) if (i * STOREY < b.h - 0.4) k.box(0, i * STOREY - 0.12, 0.16, W, 0.14, 0.34, CONCRETE, 'ftb');
       k.box(W / 2 - 0.35, GROUND, 0.06, 0.09, b.h - GROUND, 0.1, DARK, 'flr'); // rainwater pipe
       paved();
+      if (shop)
+        for (let i = 0; i < W / 5; i++) {
+          const [x, z] = k.world(-W / 2 + 2.5 + i * 5, 2.2);
+          glows.push({ x, z, lamp: false, color: i % 3 ? [1, 0.86, 0.62] : [0.8, 0.92, 1] });
+        }
       if (shop) this.shops(k, s, W, wall, old, D, rng, spot);
       else this.house(k, W, wall, rng);
       this.upperFloors(k, s, W, floors, wall, old, rng);

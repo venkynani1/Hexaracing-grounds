@@ -147,6 +147,8 @@ export interface NetCar {
   hd: boolean;
   /** on the wrong side of the road: seconds left before a penalty, 0 just after one */
   ws?: number;
+  /** stopped after driving into a person (`ACCIDENT`) */
+  ac?: boolean;
   /** drivetrain and turning: [yaw rate rad/s, gear 1–6, seconds left of a gear change] — prediction continues from it */
   dy?: [number, number, number];
   /** server-driven mode: '' | 'escort' (disclosed assisted transition) | 'convoy' */

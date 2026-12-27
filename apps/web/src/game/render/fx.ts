@@ -14,7 +14,7 @@ function radial(scene: Scene, name: string, stops: [number, string][]) {
 }
 
 export class Fx {
-  readonly rain: ParticleSystem;
+  readonly rain: ParticleSystem | null;
   private readonly smoke: ParticleSystem[] = [];
   private nitro: ParticleSystem | null = null;
   private readonly spark;
@@ -28,6 +28,12 @@ export class Fx {
       [0, 'rgba(255,255,255,1)'],
       [1, 'rgba(255,255,255,0)'],
     ]);
+    this.rain = budget > 0 ? this.streaks(budget) : null;
+  }
+
+  /** The `/slice` page's rain; the main game draws its own (`rain.ts`). */
+  private streaks(budget: number) {
+    const { scene } = this;
     // Rain: long thin streaks, falling slightly slanted.
     const drop = new DynamicTexture('raindrop', { width: 8, height: 64 }, scene, false);
     const ctx = drop.getContext() as unknown as CanvasRenderingContext2D;
@@ -58,7 +64,7 @@ export class Fx {
     ps.color2 = new Color4(0.8, 0.85, 0.95, 0.35);
     ps.billboardMode = ParticleSystem.BILLBOARDMODE_STRETCHED;
     ps.emitter = Vector3.Zero();
-    this.rain = ps;
+    return ps;
   }
 
   /** Tyre smoke at the rear wheels + nitro flame at the exhaust (own car only). */
@@ -136,6 +142,7 @@ export class Fx {
   }
 
   setRain(on: boolean, at: Vector3) {
+    if (!this.rain) return;
     this.rain.emitter = at;
     if (on && !this.rain.isStarted()) this.rain.start();
     if (!on && this.rain.isStarted()) this.rain.stop();

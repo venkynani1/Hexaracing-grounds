@@ -1,13 +1,12 @@
 /**
- * People on the footpaths and around stalls, shops and bus stops. Three instanced meshes (clothes, skin, leg); walkers follow
- * the footpath on a schedule that depends only on the map and the clock, and everyone steps back from a car that
- * mounts the kerb. Visual only: nobody can be hit.
+ * People on the footpaths, at zebra crossings and around stalls, shops and bus stops. Three instanced meshes (clothes, skin,
+ * leg). Those walking come from the shared `Walkers`, which also decides when a car has hit one; here everyone steps back
+ * from the car, so an accident is never shown as more than that.
  */
 import { PBRMaterial, type Mesh, type Scene } from '@babylonjs/core';
-import { createRng, edgesNear, nearestEdge, type AreaIndex, type RoadNetwork } from '@redline/shared';
+import { edgesNear, type Pedestrian, type RoadNetwork, type Walkers } from '@redline/shared';
 import { Geo } from '../geo';
 import { hex, Kit, type Rgb } from './kit';
-import { districtAt } from './plan';
 import type { Spot } from './build';
 
 const HIP = 0.86;
@@ -18,39 +17,27 @@ const SHIRTS = ['#e9e6dc', '#c8d6e6', '#2f5c94', '#b03a2e', '#e2b23c', '#2f7d56'
 const TROUSERS = ['#22262e', '#e6e2d6', '#34507a', '#5a4a38'].map(hex);
 const RANGE = 95;
 
-interface Walk {
-  ax: number;
-  az: number;
-  fx: number;
-  fz: number;
-  /** usable stretch and its length */
-  from: number;
-  len: number;
-  speed: number;
-  phase: number;
-  off: number;
-}
+/** Everyone this close to the car is drawn on every graphics setting: nobody may hit a person they cannot see. */
+const ALWAYS = 45;
 
 export class People {
   private readonly body: Mesh;
   private readonly skin: Mesh;
   private readonly leg: Mesh;
-  private readonly walks = new Map<number, Walk[]>();
   private readonly max: number;
   private readonly bodyM: Float32Array;
   private readonly legM: Float32Array;
   private readonly bodyC: Float32Array;
   private readonly legC: Float32Array;
   private listAt = 0;
-  private nearWalks: Walk[] = [];
+  private nearEdges: number[] = [];
   private nearSpots: Spot[] = [];
   count = 0;
 
   constructor(
     scene: Scene,
     private readonly net: RoadNetwork,
-    private readonly areas: AreaIndex | undefined,
-    private readonly seed: string,
+    private readonly walkers: Walkers,
     max: number,
   ) {
     this.max = max;
@@ -104,55 +91,20 @@ export class People {
   /** Is the point in front of the viewer (or right beside them, where it can still throw a shadow into view)? */
   look: { x: number; z: number } | null = null;
 
-  /** Walkers of one road: only on stretches of footpath with no side road across them. */
-  walksOn(id: number): Walk[] {
-    const hit = this.walks.get(id);
-    if (hit) return hit;
-    const out: Walk[] = [];
-    this.walks.set(id, out);
-    const net = this.net;
-    const e = net.edges[id]!;
-    if (e.cls < 1 || e.cls > 4 || e.length < 40) return out;
-    const a = net.nodes[e.a]!;
-    const b = net.nodes[e.b]!;
-    const [fx, fz] = [(b.x - a.x) / e.length, (b.z - a.z) / e.length];
-    const rng = createRng(this.seed, `walk:${id}`);
-    const D = districtAt(this.areas, (a.x + b.x) / 2, (a.z + b.z) / 2);
-    for (const side of e.oneway ? [1] : [1, -1]) {
-      const off = side * (e.halfWidth + 1.7);
-      const ok = (d: number) => {
-        const n = nearestEdge(net, a.x + fx * d - fz * off, a.z + fz * d + fx * off, 40);
-        return n.edge === id || n.clearance > 1.2;
-      };
-      let from = -1;
-      const end = e.length - b.radius - 4;
-      for (let d = a.radius + 4; d <= end + 8; d += 8) {
-        const good = d <= end && ok(d);
-        if (good && from < 0) from = d;
-        if (good || from < 0) continue;
-        const len = d - 8 - from;
-        if (len > 16) {
-          const n = Math.floor((len / 26) * D.people + rng.next());
-          for (let i = 0; i < n; i++) out.push({ ax: a.x, az: a.z, fx, fz, from, len, speed: 0.95 + rng.next() * 0.55, phase: rng.next() * 2 * len, off: off + (rng.next() - 0.5) * 1.5 });
-        }
-        from = -1;
-      }
-    }
-    return out;
-  }
-
-  update(x: number, z: number, carX: number, carZ: number, t: number, spots: () => Iterable<Spot[]>, limit = this.max) {
+  /** `simMs`: the simulation clock, `t`: any running clock in seconds, for people standing about. */
+  update(x: number, z: number, carX: number, carZ: number, simMs: number, t: number, spots: () => Iterable<Spot[]>, limit = this.max) {
     const now = performance.now();
     if (now >= this.listAt) {
       this.listAt = now + 700;
-      this.nearWalks = edgesNear(this.net, x, z, RANGE).flatMap((id) => this.walksOn(id));
+      this.nearEdges = edgesNear(this.net, x, z, RANGE);
       this.nearSpots = [];
       for (const list of spots()) for (const s of list) if (Math.abs(s.x - x) < RANGE && Math.abs(s.z - z) < RANGE) this.nearSpots.push(s);
       this.nearSpots.sort((p, q) => (p.x - x) ** 2 + (p.z - z) ** 2 - (q.x - x) ** 2 - (q.z - z) ** 2);
     }
     let n = 0;
+    let room = this.max;
     const put = (px: number, pz: number, yaw: number, swing: number, key: number, y: number) => {
-      if (n >= limit || (this.look && (px - x) * this.look.x + (pz - z) * this.look.z < -4)) return;
+      if (n >= room || (this.look && (px - x) * this.look.x + (pz - z) * this.look.z < -4)) return;
       const [dx, dz] = [px - carX, pz - carZ];
       const d = Math.hypot(dx, dz) || 1;
       if (d < 3.2) (px += (dx / d) * (3.2 - d)), (pz += (dz / d) * (3.2 - d));
@@ -174,19 +126,21 @@ export class People {
       }
       n++;
     };
+    const walk = (p: Pedestrian) => put(p.x, p.z, p.yaw, p.speed ? Math.sin((simMs / 1000) * p.speed * 4.4 + p.key) * 0.42 : 0.03, p.key, p.crossing ? 0.02 : PATH);
+    const further: Pedestrian[] = [];
+    for (const p of this.walkers.on(this.nearEdges, simMs)) {
+      if (Math.abs(p.x - x) > RANGE || Math.abs(p.z - z) > RANGE) continue;
+      if (Math.hypot(p.x - carX, p.z - carZ) < ALWAYS) walk(p);
+      else further.push(p);
+    }
+    const near = n;
+    room = Math.min(this.max, Math.max(limit, near + 4));
     for (const s of this.nearSpots) {
-      if (n >= limit * 0.6) break;
+      if (n >= near + (room - near) * 0.6) break;
       const key = Math.round(s.x * 31 + s.z * 17);
       put(s.x, s.z, s.yaw + Math.sin(t * 0.35 + key) * 0.25, 0.04, key, s.y);
     }
-    for (const w of this.nearWalks) {
-      const q = (((w.phase + w.speed * t) % (2 * w.len)) + 2 * w.len) % (2 * w.len);
-      const back = q > w.len;
-      const d = w.from + (back ? 2 * w.len - q : q);
-      const [px, pz] = [w.ax + w.fx * d - w.fz * w.off, w.az + w.fz * d + w.fx * w.off];
-      if (Math.abs(px - x) > RANGE || Math.abs(pz - z) > RANGE) continue;
-      put(px, pz, Math.atan2(w.fx, w.fz) + (back ? Math.PI : 0), Math.sin(t * w.speed * 4.4 + w.phase) * 0.42, Math.round(w.phase * 1000), PATH);
-    }
+    for (const p of further) walk(p);
     this.count = n;
     for (const [m, k] of [[this.body, n], [this.skin, n], [this.leg, n * 2]] as const) {
       m.isVisible = n > 0;

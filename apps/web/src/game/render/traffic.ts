@@ -264,6 +264,9 @@ export class TrafficRenderer {
   private readonly pool = new Map<number, Entry>();
   private readonly ground: Mesh;
   private night = 0;
+  /** 0 dry … 1 soaked road: how much water the wheels throw up (0 on the low preset) */
+  wet = 0;
+  private readonly spray: Mesh;
   private lastAt = 0;
   private frame = 0;
 
@@ -276,6 +279,7 @@ export class TrafficRenderer {
     this.look = new TrafficLook(this.mat, noiseTexture(scene));
     [this.beams, this.beamMat] = headlightPools(scene);
     this.ground = groundShade(scene);
+    this.spray = sprayCloud(scene);
   }
 
   private model(type: number, id: number): { mesh: Mesh; length: number; width: number } {
@@ -286,8 +290,9 @@ export class TrafficRenderer {
     return { mesh, length: m.length, width: m.width };
   }
 
-  /** 0 day … 1 night: head and tail lamps, and their light on the road. */
-  lighting(night: number) {
+  /** 0 day … 1 night: head and tail lamps, and their light on the road. `day` is the brightness of the spray. */
+  lighting(night: number, day = 1) {
+    (this.spray.material as StandardMaterial).emissiveColor.set(0.1 + 0.55 * day, 0.11 + 0.57 * day, 0.13 + 0.6 * day);
     this.look.night = night;
     this.night = night;
     this.beamMat.alpha = Math.min(1, night) * 0.55;
@@ -301,6 +306,8 @@ export class TrafficRenderer {
     const blink = now % 740 < 400;
     const beams: number[] = [];
     const shade: number[] = [];
+    const mist: number[] = [];
+    const mistColor: number[] = [];
     for (const t of items) {
       let e = this.pool.get(t.id);
       if (!e) {
@@ -326,6 +333,14 @@ export class TrafficRenderer {
       const w = e.width * 1.22;
       const l = e.length * 1.08;
       shade.push(cos * w, 0, -sin * w, 0, 0, 1, 0, 0, sin * l, 0, cos * l, 0, t.x, 0.032, t.z, 1);
+      const speed = Math.abs(m.speed);
+      if (this.wet > 0.2 && speed > 5) {
+        // Leans back and grows with speed; the shape breathes a little so it does not look like a board.
+        const size = 0.8 + Math.min(1, speed / 22) + 0.12 * Math.sin(now * 0.013 + t.id);
+        const back = e.length / 2 + 0.5 + size * 0.45;
+        mist.push(cos * w * size, 0, -sin * w * size, 0, -sin * size, size * 1.1, -cos * size, 0, sin, 0, cos, 0, t.x - sin * back, 0.05, t.z - cos * back, 1);
+        mistColor.push(1, 1, 1, this.wet * Math.min(1, (speed - 5) / 14));
+      }
       if (this.night > 0.3) {
         const reach = e.length / 2;
         Matrix.RotationY(t.heading).setTranslationFromFloats(t.x + Math.sin(t.heading) * reach, 0.05, t.z + Math.cos(t.heading) * reach).asArray().forEach((v) => beams.push(v));
@@ -334,6 +349,11 @@ export class TrafficRenderer {
     for (const e of this.pool.values()) if (e.seen !== this.frame) e.mesh.setEnabled(false);
     this.ground.setEnabled(shade.length > 0);
     if (shade.length) this.ground.thinInstanceSetBuffer('matrix', new Float32Array(shade), 16, false);
+    this.spray.setEnabled(mist.length > 0);
+    if (mist.length) {
+      this.spray.thinInstanceSetBuffer('matrix', new Float32Array(mist), 16, false);
+      this.spray.thinInstanceSetBuffer('color', new Float32Array(mistColor), 4, false);
+    }
     this.beams.setEnabled(beams.length > 0);
     if (beams.length) this.beams.thinInstanceSetBuffer('matrix', new Float32Array(beams), 16, false);
   }
@@ -344,6 +364,7 @@ export class TrafficRenderer {
     for (const mesh of this.templateMeshes) mesh.dispose();
     this.beams.dispose(false, true);
     this.ground.dispose(false, true);
+    this.spray.dispose(false, true);
   }
 
   /** Vehicles close enough to throw a shadow inside the shadow map around (x, z). */
@@ -434,4 +455,40 @@ function headlightPools(scene: Scene): [Mesh, StandardMaterial] {
   m.alwaysSelectAsActiveMesh = true;
   m.setEnabled(false);
   return [m, mat];
+}
+
+/** Water thrown up behind a vehicle on a wet road: one soft leaning sheet each, one draw call in all. */
+function sprayCloud(scene: Scene): Mesh {
+  const N = 48;
+  const px = new Uint8Array(N * N * 4).fill(255);
+  for (let y = 0, i = 3; y < N; y++)
+    for (let x = 0; x < N; x++, i += 4) {
+      const across = ((x + 0.5) / N) * 2 - 1;
+      const up = (y + 0.5) / N;
+      // Two plumes, one from each wheel, meeting in the middle.
+      const plume = Math.exp(-(((Math.abs(across) - 0.42) / 0.34) ** 2));
+      px[i] = 118 * plume * (1 - up) ** 1.5 * Math.min(1, up * 9) * (1 - across ** 6);
+    }
+  const tex = RawTexture.CreateRGBATexture(px, N, N, scene, true, false, Texture.TRILINEAR_SAMPLINGMODE);
+  tex.hasAlpha = true;
+  tex.wrapU = tex.wrapV = Texture.CLAMP_ADDRESSMODE;
+  const mat = new StandardMaterial('traffic-spray', scene);
+  mat.disableLighting = true;
+  mat.opacityTexture = tex;
+  mat.specularColor = Color3.Black();
+  mat.backFaceCulling = false;
+  mat.disableDepthWrite = true;
+  const m = new Mesh('traffic-spray', scene);
+  const vd = new VertexData();
+  vd.positions = [-0.5, 0, 0, 0.5, 0, 0, 0.5, 1, 0, -0.5, 1, 0];
+  vd.uvs = [0, 0, 1, 0, 1, 1, 0, 1];
+  vd.normals = [0, 0, -1, 0, 0, -1, 0, 0, -1, 0, 0, -1];
+  vd.indices = [0, 1, 2, 0, 2, 3];
+  vd.applyToMesh(m);
+  m.material = mat;
+  m.hasVertexAlpha = true;
+  m.isPickable = false;
+  m.alwaysSelectAsActiveMesh = true;
+  m.setEnabled(false);
+  return m;
 }
