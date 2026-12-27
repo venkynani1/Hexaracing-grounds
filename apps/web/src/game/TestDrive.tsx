@@ -13,7 +13,9 @@ import { useEffect, useRef, useState } from 'react';
 import {
   scenicRoute, LANDMARKS, edgesNear, NEUTRAL_INPUT,
   Predictor,
+  onWrongSide,
   ProceduralBuildings,
+  WrongSideTimer,
   TRAFFIC_TYPES,
   TrafficSystem,
   coursePolyline,
@@ -30,7 +32,7 @@ import { drawMap } from './minimap';
 import { CAMERA_MODES, GameScene, type Ablation, type CameraMode, type Quality } from './scene';
 import { PerfProbe } from './perf/probe';
 import { autoQuality, detectGpu } from './render/autoQuality';
-import { MiniMap, Pedals, RaceClock, Speedo, drivetrain, Toast, Toasts, Announce } from './hud/Hud';
+import { MiniMap, Pedals, RaceClock, Speedo, drivetrain, Toast, Toasts, Announce, WrongSide } from './hud/Hud';
 import './hud/hud.css';
 
 const STEP = 0.05;
@@ -50,7 +52,7 @@ export default function TestDrive({ map }: { map: WorldMap }) {
   // ?vehicle=phantom_x: try another car's engine and handling offline
   const vehicle = (params.get('vehicle') ?? 'vortex_gt') in VEHICLES ? ((params.get('vehicle') ?? 'vortex_gt') as VehicleCode) : 'vortex_gt';
   const [rain, setRain] = useState(params.get('rain') === '1');
-  const [hud, setHud] = useState({ speed: 0, fuel: 75, health: 100, tires: 100, nitro: 100, nitroOn: false, gear: '1', aid: '', fps: 0, t: 0, dist: 0, stats: '' });
+  const [hud, setHud] = useState({ speed: 0, fuel: 75, health: 100, tires: 100, nitro: 100, nitroOn: false, gear: '1', aid: '', fps: 0, t: 0, dist: 0, stats: '', wrong: null as number | null, penalties: 0 });
   const [loaded, setLoaded] = useState(false);
   const loadedRef = useRef(false);
   const gameRef = useRef<GameScene | null>(null);
@@ -94,7 +96,9 @@ export default function TestDrive({ map }: { map: WorldMap }) {
     const p0 = pts[i0]!;
     const p1 = pts[Math.min(pts.length - 1, i0 + 2)]!;
     const pb = new ProceduralBuildings(net, 'test-drive', stationExclusions(map));
-    const predictor = new Predictor(net, (x, z) => pb.near(x, z, 40));
+    const predictor = new Predictor(net, (x, z) => pb.near(x, z, 40), game.roadside);
+    const wrongSide = new WrongSideTimer();
+    let penalties = 0;
     predictor.released = true;
     predictor.setVehicle(vehicle);
     predictor.state = initialVehicleState(p0.x, p0.z, Math.atan2(p1.x - p0.x, p1.z - p0.z), 75);
@@ -176,6 +180,7 @@ export default function TestDrive({ map }: { map: WorldMap }) {
         const s = predictor.state!;
         traffic.step(STEP, simMs, [s]);
         predictor.hitTraffic(traffic.poses());
+        if (wrongSide.step(onWrongSide(net, predictor.state!), STEP * 1000)) penalties++;
       }
       const pose = predictor.renderPose(acc / STEP, frameDt)!;
       const s = predictor.state!;
@@ -210,6 +215,8 @@ export default function TestDrive({ map }: { map: WorldMap }) {
           ...drivetrain(s, fwd),
           fps: Math.round(game.engine.getFps()),
           t: (now - started) / 1000,
+          wrong: wrongSide.warning,
+          penalties,
           dist: Math.hypot(map.destination.x - s.x, map.destination.z - s.z),
           stats: st ? `draw ${st.drawCalls} · meshes ${st.activeMeshes} · tris ${Math.round(st.activeIndices / 3 / 1000)}k · cells ${st.cells} · res ×${(1 / game.renderScale).toFixed(2)}` : '',
         });
@@ -253,6 +260,7 @@ export default function TestDrive({ map }: { map: WorldMap }) {
       <Toasts>
         <Toast tone="gold">Hexaware Gate · {(hud.dist / 1000).toFixed(1)} km</Toast>
       </Toasts>
+      <WrongSide left={hud.wrong} penalty={`Penalty ${hud.penalties}`} />
       {rain && <Announce id="rain" text="MONSOON — heavy rain. Grip −25%." expired={false} />}
       <Speedo speed={hud.speed} nitro={hud.nitro} fuel={hud.fuel} health={hud.health} tires={hud.tires} nitroOn={hud.nitroOn} gear={hud.gear} aid={hud.aid} />
       <Pedals input={input} />

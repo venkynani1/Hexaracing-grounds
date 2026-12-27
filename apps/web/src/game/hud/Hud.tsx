@@ -79,6 +79,16 @@ export function Announce({ id, text, expired }: { id: string; text: string; expi
   );
 }
 
+/** Shown while driving in the lanes of oncoming traffic: a countdown, then the penalty. */
+export function WrongSide({ left, penalty }: { left: number | null; penalty: string }) {
+  if (left === null) return null;
+  return (
+    <div className={`rh-wrong ${left === 0 ? 'hit' : ''}`} role="alert" data-testid="wrong-side">
+      <b>Wrong side</b>
+      <span>{left === 0 ? penalty : `Keep left. Penalty in ${left} s`}</span>
+    </div>
+  );
+}
 export function Toasts({ children }: { children: ReactNode }) {
   return <div className="rh-toasts">{children}</div>;
 }

@@ -5,6 +5,7 @@ import type { InputMessage, InputTuple, NetCar, Snapshot } from '../protocol';
 import { applyImpact, driveEnv, NEUTRAL_INPUT, stepVehicle, VEHICLES, wrapAngle, type VehicleInput, type VehicleState } from '../sim/vehicle';
 import { resolveTraffic, type TrafficBody } from '../sim/collide';
 import { isOnRoad, resolveStatic, type Building, type RoadNetwork } from '../sim/road';
+import type { Roadside } from '../sim/roadside';
 import { applyBuffs, type BuffKind } from '../squad';
 
 const DT = 0.05;
@@ -41,6 +42,8 @@ export class Predictor {
   constructor(
     private readonly net: RoadNetwork,
     buildings: readonly Building[] | ((x: number, z: number) => readonly Building[]),
+    /** dividers, poles and the railing (real maps) */
+    private readonly roadside: Roadside | null = null,
   ) {
     this.staticNear = typeof buildings === 'function' ? buildings : () => buildings;
   }
@@ -50,7 +53,8 @@ export class Predictor {
     const env = surface(this.net,s.x,s.z,this.rain);
     const next = stepVehicle(s, this.released ? input : NEUTRAL_INPUT, this.params, env, DT);
     const hit = resolveStatic(next, this.staticNear(next.x, next.z), this.net.bounds);
-    return hit.impact > 0 ? applyImpact(hit.state, hit.impact, this.params) : hit.state;
+    const out = hit.impact > 0 ? applyImpact(hit.state, hit.impact, this.params) : hit.state;
+    return this.roadside ? this.roadside.collide(out, this.params, DT).state : out;
   }
 
   /** Advance one fixed step with a fresh input; returns the message to send (with redundancy). */

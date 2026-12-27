@@ -5,3 +5,5 @@ export * from './reference';
 export * from './surface';
 export * from './collide';
 export * from './trafficModels';
+export * from './crossings';
+export * from './roadside';

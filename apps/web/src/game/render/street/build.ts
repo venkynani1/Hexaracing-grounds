@@ -5,12 +5,12 @@
  * two-wheelers (instanced).
  */
 import { Color3, Matrix, PBRMaterial, Vector3, type Mesh, type Scene } from '@babylonjs/core';
-import { createRng, nearestEdge, type AreaIndex, type Building, type RoadNetwork } from '@redline/shared';
+import { createRng, nearestEdge, type AreaIndex, type Building, type RoadNetwork, sheltersOn } from '@redline/shared';
 import { Geo } from '../geo';
 import { weather } from '../weathering';
 import { ADS, BOARD, SHOPS, TILE, streetAtlas, type Rect, type StreetAtlas } from './atlas';
 import { cable, hex, Kit, type Rgb } from './kit';
-import { districtAt, frontageOf, sheltersOn, type District, type Frontage } from './plan';
+import { districtAt, frontageOf, type District, type Frontage } from './plan';
 
 const GROUND = -0.3;
 const PATH = 0.15;

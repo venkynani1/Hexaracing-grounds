@@ -32,7 +32,7 @@ import { api } from '../lib/api';
 import { drawMap, type MapDot } from './minimap';
 import { CAMERA_MODES, GameScene, type CameraMode, type Quality } from './scene';
 import { autoQuality } from './render/autoQuality';
-import { Announce, Arrow, MiniMap, Pedals, RaceClock, Speedo, drivetrain, Toast, Toasts } from './hud/Hud';
+import { Announce, Arrow, MiniMap, Pedals, RaceClock, Speedo, drivetrain, Toast, Toasts, WrongSide } from './hud/Hud';
 import './hud/hud.css';
 
 export type WorldFeed = Snapshot | MapMessage;
@@ -70,6 +70,7 @@ interface Hud {
   traffic: number;
   others: number;
   ghost: boolean;
+  wrong: number | null;
   canReset: boolean;
   /** waypoint arrow: angle relative to car heading (rad) and distance (m) */
   wpAngle: number | null;
@@ -151,11 +152,15 @@ export default function RacerView(props: RacerViewProps) {
     // Closure barriers from the global world state are shared obstacles: predict them too.
     const barriers = () =>
       (propsRef.current.world?.closures ?? []).flatMap((c) => c.barriers.map((b) => ({ x: b.x, z: b.z, w: b.width, d: 1.2, h: 1.1, tone: 0, rot: b.heading })));
-    const predictor = new Predictor(net, (x: number, z: number) => {
+    const predictor = new Predictor(
+      net,
+      (x: number, z: number) => {
       const bs = barriers();
       const base = pb ? pb.near(x, z, 40) : fixed;
       return bs.length ? [...base, ...bs] : base;
-    });
+      },
+      map.id === 'test' ? null : game.roadside,
+    );
     const others = new Interpolator<{ id: number; x: number; z: number; heading: number; flags: number }>();
     // Global map channel (1 Hz): every squad, always — names + far positions.
     const roster = new Map<number, { teamId: string; name: string; x: number; z: number; heading: number }>();
@@ -286,6 +291,7 @@ export default function RacerView(props: RacerViewProps) {
           traffic: lastSnap.trafficN,
           others: lastSnap.othersN,
           ghost: !!lastMe?.g,
+          wrong: lastMe?.ws ?? null,
           canReset: !!lastMe?.rs,
           ...(() => {
             const wp = waypointNode(map, propsRef.current.squad);
@@ -439,6 +445,7 @@ export default function RacerView(props: RacerViewProps) {
       )}
       {hud?.held && !props.squad?.pit && !safe?.active && <div className="rh-center-banner">Roadside recovery — tank empty. +15% fuel in a few seconds (50 credits).</div>}
       {hud?.ghost && <div className="rh-center-banner">Ghosted for repeated ramming — non-collidable for 5 s, clean-driving penalty logged</div>}
+      <WrongSide left={hud?.wrong ?? null} penalty="No clean-driving points at the next checkpoint" />
       {hud?.canReset && (
         <button className="btn primary rh-reset" onClick={() => props.send({ t: 'reset' })} data-testid="btn-reset">
           Safe reset to lane

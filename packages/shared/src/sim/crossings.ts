@@ -1,10 +1,10 @@
 /**
  * Where stop lines, zebra crossings and signal poles go at signalised junctions. Worked out once for the whole map, so
  * the arms of one junction agree with each other: a big Chennai junction is several map nodes a few metres apart, and
- * painting every arm on its own laid crossings over each other and stood poles in the road. Visual only: the simulation
- * keeps its own stop positions.
+ * painting every arm on its own laid crossings over each other and stood poles in the road. Only the poles are solid; the
+ * traffic keeps its own stop positions.
  */
-import { deHeading, deStop, edgesNear, type RoadNetwork } from '@redline/shared';
+import { deHeading, deStop, edgesNear, type RoadNetwork } from './road';
 
 const CROSSING = { gap: 1.2, depth: 3, stripe: 0.5, pitch: 1 } as const;
 

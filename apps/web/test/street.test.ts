@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { NullEngine, Scene, Texture, VertexBuffer, type Mesh } from '@babylonjs/core';
-import { busStopAt, nearestEdge, ProceduralBuildings, stationExclusions } from '@redline/shared';
+import { busStopAt, nearestEdge, ProceduralBuildings, sheltersOn, stationExclusions } from '@redline/shared';
 import { chennaiMap } from '@redline/shared/map/chennai';
 import { Geo } from '../src/game/render/geo';
 
@@ -8,7 +8,7 @@ import { Geo } from '../src/game/render/geo';
 vi.mock('../src/game/render/street/atlas', async (real) => ({ ...(await real<object>()), streetAtlas: (scene: Scene) => ({ day: new Texture(null, scene), night: new Texture(null, scene) }) }));
 const { StreetBuilder } = await import('../src/game/render/street/build');
 const { People } = await import('../src/game/render/street/people');
-const { districtAt, frontageOf, sheltersOn } = await import('../src/game/render/street/plan');
+const { districtAt, frontageOf } = await import('../src/game/render/street/plan');
 const { BOARD, SHOPS } = await import('../src/game/render/street/atlas');
 
 const map = chennaiMap();
