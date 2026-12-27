@@ -12,7 +12,7 @@ Effect.ShadersStore['cameraFinishFragmentShader'] = `
   uniform float seed;
   void main() {
     vec2 d = vUV - vec2(0.5, 0.56);
-    float edge = smoothstep(0.24, 0.72, length(d * vec2(1.0, 0.85)));
+    float edge = smoothstep(0.34, 0.8, length(d * vec2(1.0, 0.85)));
     // The car sits low in the middle of the frame: keep it sharp.
     edge *= smoothstep(0.16, 0.34, max(abs(vUV.x - 0.5), vUV.y - 0.5));
     vec2 stepUV = d * amount * edge / 7.0;
@@ -37,7 +37,7 @@ export class CameraFinish {
   }
   /** `speed` in m/s. */
   set(speed: number, nitro: boolean) {
-    this.amount = Math.max(0, Math.min(1, (speed - 14) / 34)) * 0.07 + (nitro ? 0.03 : 0);
+    this.amount = Math.max(0, Math.min(1, (speed - 14) / 34)) * 0.035 + (nitro ? 0.02 : 0);
   }
   dispose(camera: Camera) {
     this.pass.dispose(camera);

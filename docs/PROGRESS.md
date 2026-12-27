@@ -2,6 +2,18 @@
 
 Update this at the end of every session: what runs, what's tested, what's next, open risks.
 
+## 2026-12-27 — Sharp picture on phones
+
+- Reported by the owner on an Android phone: everything is blurred, at better graphics settings too. Reproduced with an emulated
+  Pixel 7: the game drew 164 × 335 pixels for a 1080 × 2200 screen on every preset. Two causes: the drawn size was counted in CSS
+  pixels, and the automatic resolution dropped to its minimum on loading pauses, then came back only above 50 FPS.
+- `apps/web/src/game/render/resolution.ts` (`ResolutionGovernor`): limits in real pixels along the short side (low 400–540,
+  medium 520–720, high 640–1080, ultra 720–1440), loading ignored, judged on the middle frame of each second, and no climbing
+  back to a size that was too slow. If a device is still slow at the floor, bloom and shadow detail go, not sharpness.
+- The speed blur at the picture's edges (high, ultra) is about half as strong and starts further out.
+- Verified: web unit tests (89), Playwright (11), typecheck, build, emulated phone at low, medium and high. NOT run on a real
+  phone: drawing more pixels costs speed, so a slow phone may now show fewer frames on high than before. `/slice` is unchanged.
+
 ## 2026-12-27 — Solid roadside, dividers, wrong-side penalty
 
 - Reported by the owner: the car drove through poles, behind buildings and onto the opposite carriageway. Causes: only the

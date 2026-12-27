@@ -61,6 +61,7 @@ import { Cockpit, EYE } from './render/cockpit';
 import { FilmCrew } from './render/cinema';
 import { Replay, type Frame, type Rival } from './render/replay';
 import { People } from './render/street/people';
+import { ResolutionGovernor } from './render/resolution';
 import { CELL, WorldBuilder, Y, type CellContent } from './render/world';
 
 export type { CarPose } from './render/vehicles';
@@ -84,11 +85,11 @@ export interface Ablation {
 }
 
 /** Presets change visuals only — never gameplay (SPEC Part 1). */
-const PRESETS: Record<Quality, { minScale: number; fog: number; draw: number; shadow: number; post: boolean; bloom: boolean; detailR: number; streetR: number; people: number; particles: number; envSize: boolean }> = {
-  low: { minScale: 2, fog: 0.0032, draw: 400, shadow: 0, post: false, bloom: false, detailR: 0, streetR: 300, people: 12, particles: 0.35, envSize: true },
-  medium: { minScale: 1.5, fog: 0.0022, draw: 800, shadow: 1024, post: true, bloom: false, detailR: 1, streetR: 620, people: 36, particles: 0.6, envSize: true },
-  high: { minScale: 1, fog: 0.0016, draw: 1200, shadow: 2048, post: true, bloom: true, detailR: 1, streetR: 1000, people: 64, particles: 1, envSize: false },
-  ultra: { minScale: 0.75, fog: 0.0013, draw: 1600, shadow: 2048, post: true, bloom: true, detailR: 2, streetR: 1000, people: 90, particles: 1.3, envSize: false },
+const PRESETS: Record<Quality, { fog: number; draw: number; shadow: number; post: boolean; bloom: boolean; detailR: number; streetR: number; people: number; particles: number; envSize: boolean }> = {
+  low: { fog: 0.0032, draw: 400, shadow: 0, post: false, bloom: false, detailR: 0, streetR: 300, people: 12, particles: 0.35, envSize: true },
+  medium: { fog: 0.0022, draw: 800, shadow: 1024, post: true, bloom: false, detailR: 1, streetR: 620, people: 36, particles: 0.6, envSize: true },
+  high: { fog: 0.0016, draw: 1200, shadow: 2048, post: true, bloom: true, detailR: 1, streetR: 1000, people: 64, particles: 1, envSize: false },
+  ultra: { fog: 0.0013, draw: 1600, shadow: 2048, post: true, bloom: true, detailR: 2, streetR: 1000, people: 90, particles: 1.3, envSize: false },
 };
 
 const cellOf = (x: number, z: number) => `${Math.floor(x / CELL)},${Math.floor(z / CELL)}`;
@@ -139,8 +140,8 @@ export class GameScene {
   private me: CarPose | null = null;
   onReplay: ((on: boolean) => void) | null = null;
   private quality: Quality;
-  private scale: number;
-  private fpsWindow: number[] = [];
+  private scale = 1;
+  private readonly resolution: ResolutionGovernor;
   private rain = false;
   private readonly net: RoadNetwork;
   private cells = new Map<string, CellContent>();
@@ -173,8 +174,8 @@ export class GameScene {
     this.net = net;
     this.quality = quality;
     this.engine = new Engine(canvas, false, { stencil: true, preserveDrawingBuffer: false, powerPreference: 'high-performance', antialias: false }, false);
-    this.scale = Math.max(PRESETS[quality].minScale, 1 / Math.min(window.devicePixelRatio || 1, 1.5));
-    this.engine.setHardwareScalingLevel(this.scale);
+    this.resolution = new ResolutionGovernor(quality);
+    this.applyScale();
     const scene = (this.scene = new Scene(this.engine));
     scene.skipPointerMovePicking = true;
     scene.clearColor = new Color4(SKY_CLEAR.fog.r, SKY_CLEAR.fog.g, SKY_CLEAR.fog.b, 1);
@@ -264,6 +265,7 @@ export class GameScene {
     this.applyQuality();
     this.inst = new SceneInstrumentation(scene);
     this.ready = this.loadAssets();
+    void this.ready.then(() => scene.whenReadyAsync()).then(() => this.resolution.settle());
   }
 
   /* ---------------- assets ---------------- */
@@ -335,6 +337,8 @@ export class GameScene {
     this.mats.setSimple(this.quality === 'low');
     const P = { ...PRESETS[this.quality] };
     if (this.ablate.noShadows) P.shadow = 0;
+    // Slow even at the fewest pixels this preset accepts: give up the dearest effects instead of sharpness.
+    if (this.resolution.strained) (P.bloom = false), (P.shadow = Math.min(P.shadow, 1024));
     if (this.ablate.noPost) (P.post = false), (P.bloom = false);
     this.scene.fogDensity = P.fog * (this.rain ? 1.9 : 1);
     if (P.shadow && (!this.shadows || this.shadows.getShadowMap()!.getSize().width !== P.shadow)) {
@@ -878,8 +882,8 @@ export class GameScene {
 
   setQuality(q: Quality) {
     this.quality = q;
-    this.scale = Math.max(PRESETS[q].minScale, this.scale);
-    this.engine.setHardwareScalingLevel(this.scale);
+    this.resolution.setQuality(q);
+    if (!this.resLocked) this.applyScale();
     this.lastCellCheck = '';
     this.applyQuality();
     // vegetation follows the preset: low drops every plant, medium+ loads templates on demand
@@ -982,19 +986,23 @@ export class GameScene {
     this.camera.fov += (fovTarget - this.camera.fov) * (1 - Math.exp(-dt * 4));
   }
 
-  /** Dynamic resolution: hold ~30 FPS by trading render scale (visual only). */
+  /** Dynamic resolution: hold ~30 FPS by trading pixels, down to the preset's floor and no further (visual only). */
   adaptResolution() {
     if (this.resLocked) return;
-    const fps = this.engine.getFps();
-    this.fpsWindow.push(fps);
-    if (this.fpsWindow.length < 4) return;
-    const avg = this.fpsWindow.reduce((a, b) => a + b, 0) / this.fpsWindow.length;
-    this.fpsWindow = [];
-    const min = PRESETS[this.quality].minScale;
-    if (avg < 27 && this.scale < 2.5) this.scale = Math.min(2.5, this.scale + 0.25);
-    else if (avg > 50 && this.scale > min) this.scale = Math.max(min, this.scale - 0.25);
-    else return;
-    this.engine.setHardwareScalingLevel(this.scale);
+    const strained = this.resolution.strained;
+    this.resolution.frame(performance.now());
+    this.applyScale();
+    if (this.resolution.strained && !strained) this.applyQuality();
+  }
+
+  /** Also follows a turned phone or a resized window. */
+  private applyScale() {
+    const canvas = this.engine.getRenderingCanvas()!;
+    const short = Math.min(canvas.clientWidth || window.innerWidth, canvas.clientHeight || window.innerHeight);
+    const scale = this.resolution.scale({ short, dpr: window.devicePixelRatio || 1 });
+    if (Math.abs(scale - this.scale) < 0.004 && this.engine.getHardwareScalingLevel() === this.scale) return;
+    this.scale = scale;
+    this.engine.setHardwareScalingLevel(scale);
   }
 
   get renderScale() {
