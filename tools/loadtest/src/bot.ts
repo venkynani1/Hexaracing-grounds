@@ -8,6 +8,8 @@ import { chennaiMap } from '@redline/shared/map/chennai';
 import {
   Predictor,
   ProceduralBuildings,
+  Roadside,
+  stationExclusions,
   generateBuildings,
   testMap,
   NEUTRAL_INPUT,
@@ -104,8 +106,9 @@ export class Bot {
     const map = w.world.map === 'chennai' ? chennaiMap() : testMap();
     if (map.id === 'test') this.predictor = new Predictor(map.net, generateBuildings(map.net, this.seed));
     else {
-      const pb = new ProceduralBuildings(map.net, this.seed);
-      this.predictor = new Predictor(map.net, (x, z) => pb.near(x, z, 40));
+      const ex = stationExclusions(map);
+      const pb = new ProceduralBuildings(map.net, this.seed, ex);
+      this.predictor = new Predictor(map.net, (x, z) => pb.near(x, z, 40), new Roadside(map, this.seed, ex));
     }
   }
 

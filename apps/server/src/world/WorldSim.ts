@@ -23,7 +23,10 @@ import {
   nearestEdge,
   deHeading,
   wrapAngle,
+  onWrongSide,
   resolveStatic,
+  Roadside,
+  WrongSideTimer,
   resolveTraffic,
   type TrafficBody,
   stepVehicle,
@@ -84,6 +87,7 @@ export interface SimCar {
   ghostUntil: number;
   /** Victim of ramming: one free reset. */
   freeReset: boolean;
+  wrongSide: WrongSideTimer;
   stuckMs: number;
   inputBudget: number;
   /** Course (start location code) and next checkpoint index on the shared map. */
@@ -109,7 +113,7 @@ export interface CheckpointPass {
   speed: number;
   /** passed during the disclosed escort → scores 0 */
   escorted: boolean;
-  /** no ramming penalty since the previous checkpoint */
+  /** no penalty since the previous checkpoint */
   clean: boolean;
 }
 
@@ -117,7 +121,8 @@ export interface Penalty {
   teamId: string;
   victimTeamId: string;
   tick: number;
-  reason: 'ramming';
+  /** wrong_side has no victim (empty id) */
+  reason: 'ramming' | 'wrong_side';
 }
 
 export interface Contact {
@@ -153,6 +158,8 @@ export class WorldSim {
   /** Active road closures and their barrier obstacles (Director). */
   closures: Closure[] = [];
   private barriers: Building[] = [];
+  /** Dividers, poles, shelters and the railing (real maps only). */
+  readonly roadside: Roadside | null = null;
   readonly traffic: TrafficSystem;
   readonly cars = new Map<string, SimCar>();
   tick = 0;
@@ -175,6 +182,7 @@ export class WorldSim {
     } else {
       const pb = new ProceduralBuildings(this.net, opts.seed, ex, 20_000);
       this.procedural = pb;
+      this.roadside = new Roadside(this.map, opts.seed, ex);
       this.buildings = [];
       this.buildingsNear = (x, z) => (this.barriers.length ? [...pb.near(x, z, 40), ...this.barriers] : pb.near(x, z, 40));
     }
@@ -239,6 +247,7 @@ export class WorldSim {
         braking: false,
         ghostUntil: c.ghostUntil,
         freeReset: c.freeReset,
+        wrongSide: new WrongSideTimer(),
         stuckMs: 0,
         inputBudget: INPUT_BUDGET_MAX,
         buffs: new Map(c.buffs),
@@ -273,6 +282,7 @@ export class WorldSim {
           for (let i = 0; i <= n; i++) {
             const x = a.x + ((b.x - a.x) * i) / n;
             const z = a.z + ((b.z - a.z) * i) / n;
+            this.roadside?.warm(x, z);
             const k = `${Math.floor(x / 200)},${Math.floor(z / 200)}`;
             if (seen.has(k)) continue;
             seen.add(k);
@@ -341,6 +351,7 @@ export class WorldSim {
         braking: false,
         ghostUntil: 0,
         freeReset: false,
+        wrongSide: new WrongSideTimer(),
         stuckMs: 0,
         inputBudget: INPUT_BUDGET_MAX,
         buffs: new Map(),
@@ -610,12 +621,18 @@ export class WorldSim {
     let s = stepVehicle(car.state, input, this.effectiveParams(car), env, dt);
     const hit = resolveStatic(s, this.buildingsNear(s.x, s.z), this.net.bounds);
     s = hit.impact > 0 ? applyImpact(hit.state, hit.impact, car.params) : hit.state;
+    if (this.roadside) s = this.roadside.collide(s, car.params, dt).state;
     car.state = s;
     car.braking = input.brake > 0.1 && forwardSpeed(s) > 0.5;
     const v = Math.hypot(s.vx, s.vz);
     if (this.released && input.throttle > 0.5 && v < STUCK.speed) car.stuckMs += SIM_DT_MS;
     else if (v >= STUCK.speed) car.stuckMs = 0;
     if (car.stuckMs >= STUCK.autoMs) this.resetCar(car.teamId, 'auto');
+    if (this.released && car.wrongSide.step(onWrongSide(this.net, s), SIM_DT_MS)) {
+      const p: Penalty = { teamId: car.teamId, victimTeamId: '', tick: this.tick, reason: 'wrong_side' };
+      this.penalties.push(p);
+      this.onPenalty?.(p);
+    }
     this.checkCheckpoint(car);
     // Fuel exhaustion → disclosed roadside recovery (never elimination).
     if (car.state.fuel <= 0 && this.released) {

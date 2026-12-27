@@ -126,7 +126,7 @@ export class WorldRoom {
     this.sim = opts.sim;
     this.releaseAtMs = opts.releaseAtMs ?? BALANCE.releaseAtMs;
     this.sim.onPenalty = (p) =>
-      void audit(this.dbh.db, this.eventId, 'system', p.teamId, 'driving.ghost_out', p).catch(() => {});
+      void audit(this.dbh.db, this.eventId, 'system', p.teamId, p.reason === 'ramming' ? 'driving.ghost_out' : 'driving.wrong_side', p).catch(() => {});
     this.bootedAt = this.now();
     const t = this.now();
     this.lastStatus = this.clock.status(t);
@@ -335,7 +335,7 @@ export class WorldRoom {
         .insert(vehicleCheckpoints)
         .values(passes.map((p) => ({ teamId: p.teamId, checkpointId: p.checkpointId, tick: p.tick, elapsedMs, speed: p.speed })))
         .onConflictDoNothing();
-      // DRIVING (DESIGN §8): 15 for reaching a checkpoint under own power + 10 if no ramming penalty since the last one.
+      // DRIVING (DESIGN §8): 15 for reaching a checkpoint under own power + 10 if no penalty (ramming, wrong side) since the last one.
       // Checkpoints passed during the disclosed escort score 0.
       for (const p of passes) {
         if (p.escorted || !this.squad) continue;
@@ -422,6 +422,7 @@ export class WorldRoom {
       br: c.braking,
       g: this.sim.isGhost(c),
       rs: this.sim.canReset(c),
+      ...(c.wrongSide.warning !== null && !c.held && !c.auto ? { ws: c.wrongSide.warning } : {}),
       bf: this.sim.activeBuffs(c.teamId).map((b) => [b.kind, b.remainingMs] as [typeof b.kind, number]),
       cs: c.course,
       cp: c.nextCp,

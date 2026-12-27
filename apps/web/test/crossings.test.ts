@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { chennaiMap } from '@redline/shared/map/chennai';
-import { clearance, CROSSING, layoutCrossings } from '../src/game/render/crossings';
+import { clearance, CROSSING, layoutCrossings } from '@redline/shared';
 
 describe('signalised junctions on the real map', () => {
   const net = chennaiMap().net;

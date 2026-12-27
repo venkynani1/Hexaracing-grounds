@@ -2,6 +2,22 @@
 
 Update this at the end of every session: what runs, what's tested, what's next, open risks.
 
+## 2026-12-27 — Solid roadside, dividers, wrong-side penalty
+
+- Reported by the owner: the car drove through poles, behind buildings and onto the opposite carriageway. Causes: only the
+  buildings were solid, nothing closed the gaps between them, and dual carriageways below trunk class (most of OMR) had no
+  divider at all.
+- `packages/shared/src/sim/roadside.ts` (`Roadside`) now holds every solid thing beside a road: dividers, street lights,
+  sign and signal poles, bus shelters, and a railing behind the footpath. The server, client prediction, load-test bots and the
+  renderer read the same positions, so what is drawn is what a car hits, on every preset.
+- Dividers run down the middle of the space between two opposite carriageways, with gaps where roads cross and where the map
+  draws both sides too close for traffic to fit. About 80% of the two-sided course roads have one.
+- Roads without a divider: crossing over is allowed. After 5 s on the wrong side there is a penalty (no clean-driving points at
+  the next checkpoint), repeated every 10 s. The driver sees a countdown first.
+- Place-name boards moved so that their posts are off the road (141 boards; six posts still have no room and stay at the edge of the road).
+- Verified: unit and integration, timing, Playwright (11), typecheck, build. Low preset speed unchanged within noise in the
+  software renderer. NOT run on a real phone. People, parked bikes and stalls are still not solid, and `/slice` keeps its own scenery.
+
 ## 2026-12-26 — Tyre check
 
 - Squad cars: the source model's front wheels were made about 25° turned, so they pointed sideways when driving straight and

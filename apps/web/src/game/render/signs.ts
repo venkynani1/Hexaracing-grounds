@@ -3,7 +3,7 @@
  * OpenStreetMap, ODbL). Streamed: only the few signs within ~600 m of the camera exist at any time.
  */
 import { Color3, DynamicTexture, Mesh, MeshBuilder, StandardMaterial, TransformNode, type Scene } from '@babylonjs/core';
-import type { RouteSign } from '@redline/shared';
+import { SIGN_BOARD, type RouteSign } from '@redline/shared';
 
 const tamil:Record<string,string>={
  Adyar:'அடையாறு',Mylapore:'மயிலாப்பூர்',Triplicane:'திருவல்லிக்கேணி',Chepauk:'சேப்பாக்கம்',
@@ -21,7 +21,6 @@ interface Live {
 }
 
 export class RouteSigns {
-  private readonly signs: RouteSign[];
   private readonly live = new Map<number, Live>();
   private readonly postMat: StandardMaterial;
   private readonly backMat: StandardMaterial;
@@ -29,12 +28,8 @@ export class RouteSigns {
 
   constructor(
     private readonly scene: Scene,
-    all: readonly RouteSign[],
+    private readonly signs: readonly RouteSign[],
   ) {
-    // overlapping courses share roads: keep one board per title within 80 m
-    const kept: RouteSign[] = [];
-    for (const s of all) if (!kept.some((k) => k.title === s.title && Math.hypot(k.x - s.x, k.z - s.z) < 80)) kept.push(s);
-    this.signs = kept;
     this.postMat = new StandardMaterial('rs-post', scene);
     this.postMat.diffuseColor = new Color3(0.55, 0.56, 0.58);
     this.postMat.specularColor = new Color3(0.2, 0.2, 0.2);
@@ -70,14 +65,12 @@ export class RouteSigns {
   private build(s: RouteSign, i: number): Live {
     const scene = this.scene;
     const place = s.kind === 'place';
-    const W = place ? 5.6 : 7.2;
-    const H = place ? 1.8 : 2.6;
-    const lift = place ? 2.4 : 2.8;
+    const { w: W, h: H, lift } = SIGN_BOARD[s.kind];
     const root = new TransformNode(`rs-${i}`, scene);
     root.position.set(s.x, 0, s.z);
     // board's local +Z = travel direction → its front face looks back at approaching drivers; turned slightly toward
     // the carriageway (to the driver's right, the sign is on the left verge)
-    root.rotation.y = s.heading - 0.28;
+    root.rotation.y = s.heading + SIGN_BOARD.turn;
 
     const tex = new DynamicTexture(`rs-tex-${i}`, { width: 1024, height: Math.round((1024 * H) / W) }, scene, true);
     const c = tex.getContext() as unknown as CanvasRenderingContext2D;

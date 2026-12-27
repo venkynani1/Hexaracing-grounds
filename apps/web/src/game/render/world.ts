@@ -3,7 +3,6 @@
  * Visual only: roads are drawn exactly where the simulation's carriageways are; buildings are exactly the
  * server's collision boxes (procedural, shared), only dressed with textured facades.
  */
-import { CROSSING, layoutCrossings, type Approach } from './crossings';
 import {
   Color3,
   DynamicTexture,
@@ -21,12 +20,15 @@ import {
 import {
   BUILDING_CELL,
   createRng,
-  edgesNear,
+  CROSSING,
   deHeading,
   deStop,
   lanePoint,
+  RAILING,
   type Building,
+  type Post,
   type ProceduralBuildings,
+  type Roadside,
   type RoadNetwork,
   type SignalColor,
 } from '@redline/shared';
@@ -37,6 +39,11 @@ import type { StreetBuilder, StreetCell } from './street/build';
 
 export const CELL = 400;
 export const Y = { ground: -0.3, road: 0, mark: 0.012, kerb: 0.17, path: 0.15, median: 0.32 };
+
+/** Height of a narrow concrete divider. */
+const BARRIER = 0.82;
+/** Pedestrian railing behind the footpath: bottom, top, and the length of one bay, metres. */
+const RAIL = { y0: Y.path, y1: Y.path + 1.05, bay: 2.4 };
 
 export interface SignalCell {
   heads: { node: number; heading: number; x: number; z: number }[];
@@ -58,12 +65,13 @@ export interface PropTemplates {
 }
 
 export class WorldBuilder {
-  private readonly incident: number[][];
-  private readonly crossings: Map<number, Approach[]>;
   private readonly cellEdges = new Map<string, number[]>();
   private readonly cellNodes = new Map<string, number[]>();
   private readonly stripeMat: PBRMaterial;
   private readonly signMat: StandardMaterial;
+  private readonly railMat: StandardMaterial;
+  /** The synthetic test grid has no railing, so none is drawn there. */
+  private readonly railed: boolean;
   private readonly lampOn: Record<SignalColor, StandardMaterial>;
   private readonly lampOff: Record<SignalColor, StandardMaterial>;
   private readonly palmTpl: Mesh[];
@@ -86,6 +94,7 @@ export class WorldBuilder {
   constructor(
     private readonly scene: Scene,
     private readonly net: RoadNetwork,
+    private readonly roadside: Roadside,
     private readonly mats: WorldMaterials,
     private readonly procedural: ProceduralBuildings | null,
     private readonly fixedBuildings: Building[],
@@ -93,9 +102,6 @@ export class WorldBuilder {
     private readonly props: PropTemplates,
     readonly street: StreetBuilder,
   ) {
-    this.crossings = layoutCrossings(net);
-    this.incident = net.nodes.map(() => []);
-    for (const e of net.edges) this.incident[e.a]!.push(e.id), this.incident[e.b]!.push(e.id);
     const cellOf = (x: number, z: number) => `${Math.floor(x / CELL)},${Math.floor(z / CELL)}`;
     for (const e of net.edges) {
       const a = net.nodes[e.a]!;
@@ -186,6 +192,8 @@ export class WorldBuilder {
     this.contactMat.disableDepthWrite = true;
 
     this.signMat = this.makeSignMat();
+    this.railMat = this.makeRailMat();
+    this.railed = roadside.map.id !== 'test';
     const lc: Record<SignalColor, Color3> = { R: new Color3(1, 0.12, 0.08), A: new Color3(1, 0.62, 0.05), G: new Color3(0.15, 1, 0.45) };
     const sm = (k: SignalColor, on: boolean) => {
       const m = new StandardMaterial(`sig-${k}-${on}`, scene);
@@ -272,6 +280,45 @@ export class WorldBuilder {
     return [body,lens,spot];
   }
 
+  /** Steel pedestrian railing: two rails and a post every bay, painted in worn municipal blue and white. */
+  private makeRailMat() {
+    const t = new DynamicTexture('railing', { width: 256, height: 128 }, this.scene, true);
+    const c = t.getContext() as unknown as CanvasRenderingContext2D;
+    c.clearRect(0, 0, 256, 128);
+    const rail = (y: number, h: number, light: string, dark: string) => {
+      c.fillStyle = dark;
+      c.fillRect(0, y, 256, h);
+      c.fillStyle = light;
+      c.fillRect(0, y, 256, h * 0.55);
+    };
+    rail(6, 11, '#d6d9da', '#8d9396');
+    rail(60, 9, '#d6d9da', '#8d9396');
+    for (let x = 32; x < 256; x += 32) {
+      c.fillStyle = '#a9b0b3';
+      c.fillRect(x - 1.5, 12, 4, 116);
+    }
+    c.fillStyle = '#24508a';
+    c.fillRect(0, 0, 10, 128);
+    c.fillStyle = '#e8e8e4';
+    c.fillRect(0, 26, 10, 22);
+    c.fillRect(0, 78, 10, 22);
+    t.update();
+    t.hasAlpha = true;
+    t.wrapU = Texture.WRAP_ADDRESSMODE;
+    t.wrapV = Texture.CLAMP_ADDRESSMODE;
+    t.anisotropicFilteringLevel = 4;
+    const m = new StandardMaterial('railing', this.scene);
+    m.twoSidedLighting = true;
+    m.diffuseTexture = t;
+    m.useAlphaFromDiffuseTexture = true;
+    m.transparencyMode = StandardMaterial.MATERIAL_ALPHATEST;
+    m.alphaCutOff = 0.35;
+    m.specularColor = new Color3(0.12, 0.12, 0.12);
+    m.emissiveColor = new Color3(0.08, 0.08, 0.08);
+    m.backFaceCulling = false;
+    return m;
+  }
+
   private makeSignMat() {
     const t = new DynamicTexture('speed-sign', { width: 128, height: 128 }, this.scene, true);
     const c = t.getContext() as unknown as CanvasRenderingContext2D;
@@ -348,40 +395,7 @@ export class WorldBuilder {
     return [pole, disc];
   }
 
-  private degree(n: number) {
-    return this.incident[n]!.length;
-  }
-  private maxHalf(n: number) {
-    let m = 0;
-    for (const id of this.incident[n]!) m = Math.max(m, this.net.edges[id]!.halfWidth);
-    return m;
-  }
-  /** How far road furniture (markings, kerbs) stays back from a node. */
-  private trim(nid: number, len: number) {
-    const n = this.net.nodes[nid]!;
-    const d = this.degree(nid);
-    if (d >= 3 || n.signal) return Math.min(len * 0.45, Math.max(n.radius, this.maxHalf(nid)) + 1.5);
-    return 0;
-  }
-
-  /** True if (x,z) is clear of every carriageway except `own` by `margin` metres. */
-  private clearOf(x: number, z: number, own: number, margin: number) {
-    const net = this.net;
-    for (const id of edgesNear(net, x, z, 12)) {
-      if (id === own) continue;
-      const e = net.edges[id]!;
-      const a = net.nodes[e.a]!;
-      const b = net.nodes[e.b]!;
-      const dx = b.x - a.x;
-      const dz = b.z - a.z;
-      const L = dx * dx + dz * dz;
-      const t = L > 0 ? Math.max(0, Math.min(1, ((x - a.x) * dx + (z - a.z) * dz) / L)) : 0;
-      if (Math.hypot(x - (a.x + dx * t), z - (a.z + dz * t)) - e.halfWidth < margin) return false;
-    }
-    return true;
-  }
-
-  /** Sub-ranges [s0,s1] of a strip (lateral o0..o1 along the trimmed segment) that don't intrude on other roads. */
+  /** Sub-ranges [s0,s1] of a strip (lateral o0..o1 along the trimmed segment) that don't intrude on other roads or a divider. */
   private clipRanges(ax: number, az: number, fx: number, fz: number, seg: number, o0: number, o1: number, own: number): [number, number][] {
     const out: [number, number][] = [];
     const step = 3;
@@ -390,7 +404,9 @@ export class WorldBuilder {
       const ss = Math.min(s, seg);
       let ok = true;
       for (const o of [o0, (o0 + o1) / 2, o1]) {
-        if (!this.clearOf(ax + fx * ss - fz * o, az + fz * ss + fx * o, own, 0.15)) {
+        const px = ax + fx * ss - fz * o;
+        const pz = az + fz * ss + fx * o;
+        if (!this.roadside.clearOf(px, pz, own, 0.15) || (o < 0 && this.net.edges[own]!.oneway && this.roadside.inDivider(px, pz))) {
           ok = false;
           break;
         }
@@ -417,6 +433,8 @@ export class WorldBuilder {
     const kerbFace = new Geo();
     const path = new Geo();
     const median = new Geo();
+    const divider = new Geo();
+    const railing = new Geo();
     const grit = new Geo();
     const contact = new Geo();
     const lampM: number[] = [];
@@ -458,8 +476,8 @@ export class WorldBuilder {
         road.strip(A.x, A.z, B.x, B.z, -hw, hw, Y.road, 5);
         for (let i = 0; i < 4; i++) road.col!.push(1, 1, 1, 1);
       }
-      const t0 = this.trim(e.a, L);
-      const t1 = this.trim(e.b, L);
+      const t0 = this.roadside.trim(e.a, L);
+      const t1 = this.roadside.trim(e.b, L);
       if (L - t0 - t1 < 2) continue;
       const ax = A.x + fx * t0;
       const az = A.z + fz * t0;
@@ -490,19 +508,9 @@ export class WorldBuilder {
         if (major && hw - e.lanes * lw > -0.4) (solid(white, hw - 0.25), solid(white, -hw + 0.25));
       }
       // --- kerbs / footpaths / median (clipped wherever they would intrude on another carriageway) ---
-      const medianSide = e.oneway && e.cls <= 1;
       const along = (r: [number, number]): [number, number, number, number] => [ax + fx * r[0], az + fz * r[0], ax + fx * r[1], az + fz * r[1]];
       for (const side of [1, -1]) {
         const o = side * hw;
-        if (side === -1 && medianSide) {
-          for (const r of this.clipRanges(ax, az, fx, fz, seg, -hw - 1.1, -hw - 0.05, id)) {
-            const [x0, z0, x1, z1] = along(r);
-            median.strip(x0, z0, x1, z1, -hw - 1.1, -hw - 0.05, Y.median, 3);
-            kerbFace.wall(...wallPts(x0, z0, x1, z1, -hw - 0.05, true), Y.road, Y.median, 4.8, 1);
-            grit.strip(x0, z0, x1, z1, -hw, -hw + 0.8, Y.road + 0.006, 6, true);
-          }
-          continue;
-        }
         if (e.cls === 0) continue; // motorway: no footpath, verge only
         const inner = o;
         const outer = o + side * 0.3;
@@ -521,58 +529,62 @@ export class WorldBuilder {
           }
         }
       }
-      // --- street furniture ---
-      const rng = createRng(this.seed, `furn:${id}`);
-      const yawRoad = Math.atan2(fx, fz);
-      if (e.cls <= 4 && seg > 4) {
-        const sides = medianSide ? [-1] : e.cls <= 1 ? [1, -1] : [1];
-        for (const side of sides)
-          for (let s = rng.next() * 34 + 2; s < seg - 2; s += 34) {
-            const off = side < 0 && medianSide ? -(hw + 0.6) : side * (hw + 0.9);
-            const px = ax + fx * s - fz * off;
-            const pz = az + fz * s + fx * off;
-            // arm points over the carriageway
-            const yaw = yawRoad + (off > 0 ? Math.PI / 2 : -Math.PI / 2);
-            if (!this.clearOf(px, pz, id, 0)) continue;
-            Matrix.Compose(Vector3.One(), Quaternion.RotationYawPitchRoll(yaw, 0, 0), new Vector3(px, Y.path, pz)).asArray().forEach((v) => (medianSide ? twinM : lampM).push(v));
+      // --- street furniture, dividers and railings: exactly what the cars collide with (shared `Roadside`) ---
+      const f = this.roadside.furniture(id);
+      const stand = (m: number[], p: Post, k = 1) =>
+        Matrix.Compose(new Vector3(k, k, k), Quaternion.RotationYawPitchRoll(p.yaw, 0, 0), new Vector3(p.x, Y.path, p.z)).asArray().forEach((v) => m.push(v));
+      for (const p of f.lamps) stand(lampM, p);
+      for (const p of f.twins) stand(twinM, p);
+      for (const p of f.signs) stand(signM, p);
+      for (const p of f.palms) stand(palmM, p, p.s);
+    }
+    for (const id of edges) {
+      const e = net.edges[id]!;
+      if (e.length < 0.5) continue;
+      const A = net.nodes[e.a]!;
+      const B = net.nodes[e.b]!;
+      const fx = (B.x - A.x) / e.length;
+      const fz = (B.z - A.z) / e.length;
+      const parts = this.roadside.dividers(id);
+      parts.forEach((p, i) => {
+        // Close together: a painted concrete barrier. Further apart: a raised median between two kerbs.
+        const wide = p.half > 0.5;
+        const top = wide ? Y.median : BARRIER;
+        const u = i * 0.83;
+        for (const flip of [false, true]) divider.wall(...wallPts(p.ax, p.az, p.bx, p.bz, flip ? -p.half : p.half, flip), Y.road, top, 4.8, 1, u);
+        (wide ? median : divider).strip(p.ax, p.az, p.bx, p.bz, -p.half, p.half, top, wide ? 3 : 4.8, !wide);
+        const before = parts[i - 1];
+        const after = parts[i + 1];
+        const cap = (x: number, z: number, hx: number, hz: number) => divider.wall(x - hz * p.half, z + hx * p.half, x + hz * p.half, z - hx * p.half, Y.road, top, 4.8, 1);
+        const len = Math.hypot(p.bx - p.ax, p.bz - p.az) || 1;
+        const [hx, hz] = [(p.bx - p.ax) / len, (p.bz - p.az) / len];
+        if (!before || before.bx !== p.ax || before.bz !== p.az) cap(p.ax, p.az, -hx, -hz);
+        if (!after || after.ax !== p.bx || after.az !== p.bz) cap(p.bx, p.bz, hx, hz);
+      });
+      if (this.railed)
+        for (const side of [1, -1] as const)
+          for (const [s0, s1] of this.roadside.railing(id, side)) {
+            const off = side * (e.halfWidth + RAILING);
+            railing.wall(...wallPts(A.x + fx * s0, A.z + fz * s0, A.x + fx * s1, A.z + fz * s1, off, false), RAIL.y0, RAIL.y1, RAIL.bay, 1);
+            const n = railing.uv.length;
+            // the texture spans the railing's height exactly
+            railing.uv[n - 7] = railing.uv[n - 5] = 0;
+            railing.uv[n - 3] = railing.uv[n - 1] = 1;
           }
-        if (seg > 120 && rng.next() < 0.6) {
-          const s = 20 + rng.next() * (seg - 40);
-          const off = hw + 0.9;
-          Matrix.Compose(Vector3.One(), Quaternion.RotationYawPitchRoll(yawRoad + Math.PI, 0, 0), new Vector3(ax + fx * s - fz * off, Y.path, az + fz * s + fx * off))
-            .asArray()
-            .forEach((v) => signM.push(v));
-        }
-      }
-      if (e.cls >= 1 && e.cls <= 4 && seg > 4) {
-        for (let s = rng.next() * 30 + 4; s < seg - 4; s += 26 + rng.next() * 14) {
-          if (rng.next() > 0.32) continue;
-          for (const side of medianSide ? [1] : [1, -1]) {
-            if (rng.next() > 0.6) continue;
-            const off = side * (hw + 5.5);
-            const sc = 0.7 + rng.next() * 0.5;
-            // crown (~4 m radius) must not overhang any carriageway, including this one
-            if (!this.clearOf(ax + fx * s - fz * off, az + fz * s + fx * off, -1, 4.2)) continue;
-            Matrix.Compose(new Vector3(sc, sc, sc), Quaternion.RotationYawPitchRoll(rng.next() * Math.PI * 2, 0, 0), new Vector3(ax + fx * s - fz * off, Y.path, az + fz * s + fx * off))
-              .asArray()
-              .forEach((v) => palmM.push(v));
-          }
-        }
-      }
     }
 
     // --- junction surfaces, stop lines and zebra crossings ---
     const heads: SignalCell['heads'] = [];
     for (const nid of nodes) {
       const n = net.nodes[nid]!;
-      const deg = this.degree(nid);
+      const deg = this.roadside.degree(nid);
       if (!deg) continue;
-      const r = deg >= 3 || n.signal ? Math.max(n.radius, this.maxHalf(nid)) : this.maxHalf(nid);
+      const r = deg >= 3 || n.signal ? Math.max(n.radius, this.roadside.maxHalf(nid)) : this.roadside.maxHalf(nid);
       const ring: [number, number][] = [];
       for (let i = 0; i < 16; i++) ring.push([n.x + Math.sin((i * Math.PI) / 8) * r, n.z + Math.cos((i * Math.PI) / 8) * r]);
       road.flat(ring, Y.road, 6);
       if (!n.signal) continue;
-      for (const a of this.crossings.get(nid) ?? []) {
+      for (const a of this.roadside.crossings.get(nid) ?? []) {
         if (a.line) white.strip(a.x - a.hx * 0.25, a.z - a.hz * 0.25, a.x + a.hx * 0.25, a.z + a.hz * 0.25, a.o0, a.o1, Y.mark, 4);
         const zx = a.x + a.hx * CROSSING.gap;
         const zz = a.z + a.hz * CROSSING.gap;
@@ -595,6 +607,8 @@ export class WorldBuilder {
     add(kerbTop, 'kerb', this.stripeMat);
     add(kerbFace, 'kerbface', this.stripeMat);
     add(median, 'median', mats.median);
+    add(divider, 'divider', this.stripeMat);
+    add(railing, 'railing', this.railMat, false);
 
     // --- buildings (exactly the server's collision boxes) ---
     const [cx, cz] = key.split(',').map(Number) as [number, number];

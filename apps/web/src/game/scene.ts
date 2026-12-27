@@ -37,7 +37,7 @@ import {
   type AbstractMesh,
 } from '@babylonjs/core';
 import {
-  modelOf,TRAFFIC_TYPE_BY_CODE,feature,edgesNear,surface,ProceduralBuildings,
+  modelOf,TRAFFIC_TYPE_BY_CODE,feature,edgesNear,surface,ProceduralBuildings, Roadside,
   generateBuildings,
   hash32,
   signalGroup,
@@ -155,6 +155,8 @@ export class GameScene {
   private readonly cellVeg = new Map<string, VegItem[]>();
   private vegDirty = false;
   private readonly procedural: ProceduralBuildings | null;
+  /** what a car can hit beside the road; the driving code uses this same object */
+  readonly roadside: Roadside;
   private readonly exclusions: { x: number; z: number; r: number }[];
   private readonly realMap: boolean;
   /** Resolves once the licensed assets are loaded (or failed and fell back). */
@@ -250,14 +252,15 @@ export class GameScene {
     this.realMap = map.id !== 'test';
     const fixed = map.id === 'test' ? generateBuildings(net, seed, stationExclusions(map)) : [];
     if(map.id==='chennai'&&!ablate.noBuildings)this.landmarks=new ChennaiLandmarks(scene);
-    this.builder = new WorldBuilder(scene, net, this.mats, ablate.noBuildings ? null : procedural, ablate.noBuildings ? [] : fixed, seed, { barrier: null }, new StreetBuilder(scene, net, map.areas, seed, quality === 'low'));
+    this.roadside = new Roadside(map, seed, this.exclusions);
+    this.builder = new WorldBuilder(scene, net, this.roadside, this.mats, ablate.noBuildings ? null : procedural, ablate.noBuildings ? [] : fixed, seed, { barrier: null }, new StreetBuilder(scene, net, map.areas, seed, quality === 'low'));
     this.people = ablate.noDetail ? null : new People(scene, net, map.areas, seed, PRESETS.ultra.people);
     this.fx = new Fx(scene, PRESETS[quality].particles);
     this.fleet = new CarFleet(scene, null, null);
     this.traffic = new TrafficRenderer(scene);
     this.buildStations(map);
     this.buildGate(map);
-    this.routeSigns = map.signs?.length && !ablate.noDetail ? new RouteSigns(scene, map.signs) : null;
+    this.routeSigns = map.signs?.length && !ablate.noDetail ? new RouteSigns(scene, this.roadside.signs) : null;
     this.applyQuality();
     this.inst = new SceneInstrumentation(scene);
     this.ready = this.loadAssets();

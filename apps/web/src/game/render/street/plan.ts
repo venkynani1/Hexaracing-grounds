@@ -1,8 +1,8 @@
 /**
- * What belongs where on a Chennai street: the character of each area, which side of a building faces the road, and
- * where bus shelters stand. Pure functions of the map, so every phone builds the same street.
+ * What belongs where on a Chennai street: the character of each area, and which side of a building faces
+ * the road. Pure functions of the map, so every phone builds the same street.
  */
-import { busStopAt, nearestEdge, type AreaIndex, type Building, type RoadNetwork } from '@redline/shared';
+import { nearestEdge, type AreaIndex, type Building, type RoadNetwork } from '@redline/shared';
 import type { ShopKind } from './atlas';
 
 export interface District {
@@ -84,31 +84,4 @@ export function frontageOf(net: RoadNetwork, b: Building): Frontage | null {
     if (n.edge !== best.edge && n.clearance < 3.2) return null;
   }
   return best;
-}
-
-export interface Shelter {
-  x: number;
-  z: number;
-  /** direction the open side faces: towards the road */
-  yaw: number;
-}
-
-/** Shelters stand where the traffic's buses really stop (`busStopAt`). */
-export function sheltersOn(net: RoadNetwork, edge: number): Shelter[] {
-  const e = net.edges[edge]!;
-  const a = net.nodes[e.a]!;
-  const b = net.nodes[e.b]!;
-  const out: Shelter[] = [];
-  for (const back of [0, 1]) {
-    const s = busStopAt(net, edge * 2 + back);
-    if (s === null || e.cls > 4 || e.cls === 0) continue;
-    const [p, q] = back ? [b, a] : [a, b];
-    const [fx, fz] = [(q.x - p.x) / e.length, (q.z - p.z) / e.length];
-    const off = e.halfWidth + 2.9; // left of travel
-    const [x, z] = [p.x + fx * s - fz * off, p.z + fz * s + fx * off];
-    const n = nearestEdge(net, x, z, 40);
-    if (n.edge !== edge && n.clearance < 2.5) continue;
-    out.push({ x, z, yaw: Math.atan2(fz, -fx) });
-  }
-  return out;
 }
