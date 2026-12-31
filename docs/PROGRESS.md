@@ -2,6 +2,19 @@
 
 Update this at the end of every session: what runs, what's tested, what's next, open risks.
 
+## 2026-12-31 — Fullscreen for players
+
+- The tap that enters the game (create, join, return to lobby, the four solo drives) opens fullscreen before any network call,
+  then tries to lock landscape. Refusals are ignored. The solo drive links now switch screens in place, because loading a
+  new page ends fullscreen. A failed join, and going back to the menu, leave fullscreen again.
+- `apps/web/src/lib/fullscreen.ts` holds the state; `Fullscreen.tsx` has the button, the return prompt, the iPhone tip and
+  `useGameScreen` (page lock on race, test drive and finale only). Host and projector are untouched.
+- Manifest, icons and Apple tags for the home screen. iPhones: the tip shows on the first page and the test drive, not inside a
+  squad, because the home-screen app has its own storage and would lose the seat.
+- Controls keep clear of the notch on all sides. The renderer resizes on resize, orientationchange and fullscreenchange.
+- Verified in emulated phones (Chromium): `e2e/fullscreen.spec.ts` and the squad flow in `lobby.spec.ts`. NOT run on a real
+  Android phone or iPhone; the landscape lock and the home-screen app can only be confirmed there.
+
 ## 2026-12-27 — Sharp picture on phones
 
 - Reported by the owner on an Android phone: everything is blurred, at better graphics settings too. Reproduced with an emulated

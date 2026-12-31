@@ -7,6 +7,8 @@ import {
   type Standing,
   type WorldMap,
 } from '@redline/shared';
+import { FullscreenButton, FullscreenPrompt, useGameScreen } from '../Fullscreen';
+import { onViewportChange } from '../lib/fullscreen';
 import { GameScene } from './scene';
 import { autoQuality } from './render/autoQuality';
 import type { WorldFeed } from './RacerView';
@@ -31,6 +33,7 @@ export default function Finale(props: {
   /** projector: show the replay control */
   projector?: boolean;
 }) {
+  useGameScreen();
   const canvas = useRef<HTMLCanvasElement>(null);
   const propsRef = useRef(props);
   propsRef.current = props;
@@ -80,11 +83,10 @@ export default function Finale(props: {
       game.scene.render();
       game.adaptResolution();
     });
-    const onResize = () => game.engine.resize();
-    window.addEventListener('resize', onResize);
+    const offViewport = onViewportChange(() => game.engine.resize());
     return () => {
       unsub();
-      window.removeEventListener('resize', onResize);
+      offViewport();
       game.dispose();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -97,6 +99,12 @@ export default function Finale(props: {
     <div className="finale" data-testid="finale">
       <canvas ref={canvas} className="game-canvas" />
       {err && <div className="racer-error">{err}</div>}
+      {!props.projector && (
+        <>
+          <FullscreenButton />
+          <FullscreenPrompt />
+        </>
+      )}
       <div className="finale-text">
         <div data-testid="finale-line-1">
           {squads || 30} SQUAD{squads === 1 ? '' : 'S'}.

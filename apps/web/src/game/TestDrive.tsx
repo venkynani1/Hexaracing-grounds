@@ -27,6 +27,8 @@ import {
   wrapAngle,
   type WorldMap,
 } from '@redline/shared';
+import { FullscreenButton, FullscreenPrompt, IphoneTip, useGameScreen } from '../Fullscreen';
+import { onViewportChange } from '../lib/fullscreen';
 import { InputState } from './input';
 import { drawMap } from './minimap';
 import { CAMERA_MODES, GameScene, type Ablation, type CameraMode, type Quality } from './scene';
@@ -38,6 +40,7 @@ import './hud/hud.css';
 const STEP = 0.05;
 
 export default function TestDrive({ map }: { map: WorldMap }) {
+  useGameScreen();
   const aid=useRef(false);
   const sound = useRef(silentDrive());
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -223,12 +226,11 @@ export default function TestDrive({ map }: { map: WorldMap }) {
       }
       game.adaptResolution();
     });
-    const onResize = () => game.engine.resize();
-    window.addEventListener('resize', onResize);
+    const offViewport = onViewportChange(() => game.engine.resize());
     void started;
     return () => {
       input.detach();
-      window.removeEventListener('resize', onResize);
+      offViewport();
       game.dispose();
       gameRef.current = null;
     };
@@ -252,6 +254,7 @@ export default function TestDrive({ map }: { map: WorldMap }) {
         <button className="rh-chip" onClick={() => setQuality(qs[(qs.indexOf(quality) + 1) % qs.length]!)} data-testid="btn-quality">{quality}</button>
         <button className="rh-chip" onClick={() => setRain(!rain)} data-testid="btn-rain">{rain ? 'rain' : 'dry'}</button>
         <span className="rh-chip mono" data-testid="fps" data-fps={hud.fps}>{hud.fps} fps</span>
+        <FullscreenButton />
       </div>
       <DriveKit sound={sound} health={hud.health} glass={cam==='hood'||cam==='cockpit'} rain={rain} night={night} aid={aid} toggleNight={()=>setNight(!night)} replay={hud.speed<4?()=>gameRef.current?.playReplay():undefined}/>
       {replaying&&<div className="rh-replay">Replay</div>}
@@ -264,6 +267,8 @@ export default function TestDrive({ map }: { map: WorldMap }) {
       {rain && <Announce id="rain" text="MONSOON — heavy rain. Grip −25%." expired={false} />}
       <Speedo speed={hud.speed} nitro={hud.nitro} fuel={hud.fuel} health={hud.health} tires={hud.tires} nitroOn={hud.nitroOn} gear={hud.gear} aid={hud.aid} />
       <Pedals input={input} />
+      <FullscreenPrompt />
+      {!bench && <IphoneTip />}
       {perf && <div className="rh-debug" data-testid="perf">{hud.stats}</div>}
       {bench > 0 && (
         <div className="rh-bench" data-testid="bench">

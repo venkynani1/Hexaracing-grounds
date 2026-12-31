@@ -21,6 +21,7 @@ import {
   type VehicleInput,
   type WorldMap,
 } from '@redline/shared';
+import { onViewportChange } from '../../lib/fullscreen';
 import { InputState } from '../input';
 import { Announce, MiniMap, Pedals, RaceClock, Speedo, drivetrain, Toast, Toasts } from '../hud/Hud';
 import { PerfProbe, type ProbeReport } from '../perf/probe';
@@ -393,12 +394,11 @@ export default function SliceDrive({ map }: { map: WorldMap }) {
       });
       void route;
     };
-    const onResize = () => game.engine.resize();
-    window.addEventListener('resize', onResize);
+    const offViewport = onViewportChange(() => game.engine.resize());
     return () => {
       alive = false;
       input.detach();
-      window.removeEventListener('resize', onResize);
+      offViewport();
       game.dispose();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps

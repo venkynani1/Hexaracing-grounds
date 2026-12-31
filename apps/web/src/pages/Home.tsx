@@ -1,8 +1,10 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent, type MouseEvent } from 'react';
 import { BALANCE, ROLES, ROLE_LABEL, normalizeJoinCode, type Role, type SquadPreview } from '@redline/shared';
 import { api, HttpError } from '../lib/api';
 import { navigate } from '../lib/router';
 import { loadSession, saveSession } from '../lib/session';
+import { IphoneTip } from '../Fullscreen';
+import { enterFullscreen, exitFullscreen } from '../lib/fullscreen';
 import { Brand } from '../components';
 
 export function Home({ initialCode }: { initialCode: string }) {
@@ -16,6 +18,7 @@ export function Home({ initialCode }: { initialCode: string }) {
   const [busy, setBusy] = useState(false);
   const existing = loadSession();
   const [practice,setPractice]=useState(false);
+  useEffect(() => void exitFullscreen(), []); // back from a game: the menu is a normal page
   useEffect(()=>{void api.event().then(x=>{setPractice(!!x.practice)},()=>{})},[]);
 
   useEffect(() => {
@@ -39,6 +42,7 @@ export function Home({ initialCode }: { initialCode: string }) {
 
   async function submit(ev: FormEvent) {
     ev.preventDefault();
+    enterFullscreen(); // must stay ahead of the network call
     setBusy(true);
     setError('');
     try {
@@ -49,20 +53,31 @@ export function Home({ initialCode }: { initialCode: string }) {
       saveSession(s);
       navigate('/lobby');
     } catch (e) {
+      void exitFullscreen();
       setError(e instanceof HttpError ? e.message : 'Network error — check your connection');
     } finally {
       setBusy(false);
     }
   }
 
+  /** Loading a new page would end fullscreen, so a plain tap switches screens in place. */
+  function drive(ev: MouseEvent<HTMLElement>) {
+    const link = (ev.target as Element).closest('a');
+    if (!link || ev.button || ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey) return;
+    ev.preventDefault();
+    enterFullscreen();
+    navigate(link.pathname + link.search);
+  }
+
   return (
     <main className="page narrow">
       <Brand />
+      <IphoneTip inline />
       <section className="drive-intro">
        <div className="eyebrow">01 / 04 · Racer</div>
        <h2>Take the wheel</h2>
        <p>Choose a start. Drag the wheel left or right, or switch to buttons.</p>
-       <div className="city-drives"><a className="btn" href="/test-drive?place=central&amp;color=c4122d">Central</a><a className="btn" href="/test-drive?place=marina&amp;color=ff9910">Marina</a><a className="btn" href="/test-drive?place=tidel&amp;color=2b7ded">TIDEL</a><a className="btn" href="/test-drive">OMR</a></div>
+       <div className="city-drives" onClick={drive}><a className="btn" href="/test-drive?place=central&amp;color=c4122d">Central</a><a className="btn" href="/test-drive?place=marina&amp;color=ff9910">Marina</a><a className="btn" href="/test-drive?place=tidel&amp;color=2b7ded">TIDEL</a><a className="btn" href="/test-drive">OMR</a></div>
       </section>
       {practice&&<a href="/practice" className="btn wide" style={{display:'block',textAlign:'center'}}>Try all four roles on this computer →</a>}
       <div className="eyebrow" style={{margin:'18px 0 10px'}}>Multiplayer · Chennai → Siruseri / 60 min</div>
@@ -74,7 +89,7 @@ export function Home({ initialCode }: { initialCode: string }) {
         </div>
       )}
       {existing && (
-        <button className="btn ghost wide" onClick={() => navigate('/lobby')} data-testid="resume-session">
+        <button className="btn ghost wide" onClick={() => { enterFullscreen(); navigate('/lobby'); }} data-testid="resume-session">
           Return to my squad lobby
         </button>
       )}
