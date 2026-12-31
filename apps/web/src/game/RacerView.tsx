@@ -29,6 +29,8 @@ import {
 } from '@redline/shared';
 import { InputState } from './input';
 import { api } from '../lib/api';
+import { FullscreenButton, FullscreenPrompt, useGameScreen } from '../Fullscreen';
+import { onViewportChange } from '../lib/fullscreen';
 import { drawMap, type MapDot } from './minimap';
 import { CAMERA_MODES, GameScene, type CameraMode, type Quality } from './scene';
 import { autoQuality } from './render/autoQuality';
@@ -95,6 +97,7 @@ interface Hud {
 const STEP_MS = 50;
 
 export default function RacerView(props: RacerViewProps) {
+  useGameScreen();
   const aid=useRef(false);
   const sound = useRef(silentDrive());
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -327,12 +330,11 @@ export default function RacerView(props: RacerViewProps) {
         });
       }
     });
-    const onResize = () => game.engine.resize();
-    window.addEventListener('resize', onResize);
+    const offViewport = onViewportChange(() => game.engine.resize());
     return () => {
       unsub();
       input.detach();
-      window.removeEventListener('resize', onResize);
+      offViewport();
       game.dispose();
       gameRef.current = null;
     };
@@ -392,6 +394,7 @@ export default function RacerView(props: RacerViewProps) {
         <span className="rh-chip mono" data-testid="fps" data-fps={hud?.fps ?? 0}>
           {hud?.fps ?? 0} fps
         </span>
+        <FullscreenButton />
       </div>
       <DriveKit sound={sound} health={hud?.health??100} glass={cam==='hood'||cam==='cockpit'} rain={!!props.world?.rain} aid={aid} active={clock?.status==='LIVE'} replay={(hud?.speed??0)<4?()=>gameRef.current?.playReplay():undefined}/>
       {replaying&&<div className="rh-replay">Replay</div>}
@@ -453,6 +456,7 @@ export default function RacerView(props: RacerViewProps) {
       )}
       <Speedo speed={hud?.speed ?? 0} nitro={hud?.nitro ?? 0} fuel={hud?.fuel ?? 0} health={hud?.health ?? 0} tires={hud?.tires ?? 0} nitroOn={hud?.nitroOn} gear={hud?.gear} aid={hud?.aid} />
       <Pedals input={inputRef.current} />
+      <FullscreenPrompt />
       {debug && (
         <div className="rh-debug mono">
           {props.squadName} · traffic {hud?.traffic ?? 0} · squads near {hud?.others ?? 0} · cells {hud?.cells ?? 0} · res ×{(1 / (hud?.scale ?? 1)).toFixed(2)} · corr {(hud?.correction ?? 0).toFixed(2)} m

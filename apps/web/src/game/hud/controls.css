@@ -126,7 +126,7 @@
 }
 @media (max-width: 620px) {
   .rh .rh-steer {
-    left: 9px;
+    left: max(9px, env(safe-area-inset-left));
     gap: 6px;
   }
   .wheel {
@@ -137,7 +137,7 @@
     height: 76px;
   }
   .rh .rh-pedals {
-    right: 10px;
+    right: max(10px, env(safe-area-inset-right));
     gap: 10px;
   }
   .foot {
@@ -178,18 +178,18 @@
 }
 @media (max-height: 495px) and (orientation: landscape) {
   .rh .rh-steer {
-    bottom: 12px;
+    bottom: max(12px, env(safe-area-inset-bottom));
     gap: 4px;
   }
   .rh .rh-pedals {
     gap: 8px;
-    bottom: 12px;
+    bottom: max(12px, env(safe-area-inset-bottom));
   }
   .wheel {
     width: min(33vh, 150px);
   }
   .rh .rh-speedo {
-    bottom: 12px;
+    bottom: max(12px, env(safe-area-inset-bottom));
     width: 104px;
     height: 104px;
   }

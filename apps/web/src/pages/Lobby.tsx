@@ -26,6 +26,7 @@ import { api, HttpError } from '../lib/api';
 import { navigate } from '../lib/router';
 import { clearSession, loadSession, saveSession } from '../lib/session';
 import { useWorldSocket } from '../lib/socket';
+import { FullscreenButton, FullscreenPrompt } from '../Fullscreen';
 import { Brand, ClockPanel, Qr, useLiveClock } from '../components';
 
 // The 3D client is a separate chunk: lobby phones don't download Babylon until they need it.
@@ -158,7 +159,9 @@ export function Lobby() {
       <header className="topbar">
         <Brand small />
         <span className={`conn conn-${status}`} title="Connection to the world server">{status === 'open' ? 'Connected' : status === 'connecting' ? 'Connecting…' : 'Reconnecting…'}</span>
+        <FullscreenButton />
       </header>
+      <FullscreenPrompt />
       {inWorld&&<nav className="crew-links"><a href="#crew">Crew desk</a><a href="#tasks">Role tasks · {squad?.challenges.filter(c=>c.status==='open').length??0} open</a><a href="#car">Squad</a></nav>}
       <div id="crew">{deck}</div>
       <div id="tasks"/>

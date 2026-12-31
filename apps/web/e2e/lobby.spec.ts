@@ -11,6 +11,8 @@ test.afterAll(async ({ browser }) => {
   await Promise.all(browser.contexts().map((c) => c.close()));
 });
 
+const isFull = (p: Page) => p.evaluate(() => document.fullscreenElement === document.documentElement);
+
 async function newPage(browser: Browser): Promise<Page> {
   const ctx = await browser.newContext();
   return ctx.newPage();
@@ -43,6 +45,7 @@ test('M1: scan → create squad → 3 contexts join → all see full lobby → h
     await p.getByTestId(`role-${role}`).check();
     await p.getByTestId('submit').click();
     await expect(p).toHaveURL(/\/lobby$/);
+    await expect.poll(() => isFull(p)).toBe(true); // joining is the tap that opens fullscreen
     pages.push(p);
   }
 
@@ -108,6 +111,17 @@ test('M2: racer view renders the world, FPS > 0, touch input moves the car on th
   }
   await expect.poll(async () => Number(await p.getByTestId('hud-speed').getAttribute('data-speed'))).toBeGreaterThanOrEqual(0);
   await expect(p.getByTestId('minimap')).toBeVisible();
+
+  // Still fullscreen from the join tap. Dropping out offers the way back and leaves the race and the connection alone.
+  expect(await isFull(p)).toBe(true);
+  await p.evaluate(() => document.exitFullscreen());
+  await expect(p.getByTestId('fullscreen-prompt')).toBeVisible();
+  const at = (await world()).simMs;
+  await expect.poll(async () => (await world()).simMs).toBeGreaterThan(at);
+  await expect(p.getByTestId('game-canvas')).toBeVisible();
+  await p.getByTestId('fullscreen-prompt').getByRole('button').first().tap();
+  await expect.poll(() => isFull(p)).toBe(true);
+  await expect(p.getByTestId('fullscreen-prompt')).toHaveCount(0);
   await p.screenshot({ path: 'test-results/racer-view.png' });
 
   // Host dashboard shows the live map of the one world with the real squad car on it.
